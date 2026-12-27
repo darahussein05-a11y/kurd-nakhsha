@@ -1,3 +1,4 @@
+import { shortcut, reliable, deviated } from './recovery.js';
 /*! Kurd Nakhsha — © Barzan Jamal. All rights reserved. */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -60,7 +61,7 @@ import AppUpdateBar, { useAppUpdate } from './AppUpdate.jsx';
 import './style.css';
 
 /* ---------------- constants ---------------- */
-const APP_VERSION = '106'; // shown as v1, v2, v3 … — add 1 on every update
+const APP_VERSION = '107'; // shown as v1, v2, v3 … — add 1 on every update
 // newest Android app build. v46: the real number comes from public/apk.json (the same file the APK
 // build reads), this is only used until that file has loaded. Installed apps with an older build show a notice.
 const LATEST_APK_BUILD = 26; // v105: build 26 (1.24): with the screen locked and no route, a camera passed before is said again on the way back. v102: build 25 (1.23): the app downloads its own updates and opens Android's install window (KnUpdate). v100: build 24 (1.22): with the screen locked, a camera is said 500 m and 200 m before it. v97: build 23 (1.21): with the screen locked, the turns after coming back on the same road (a stop in a dead-end road, a U-turn) are said. v92: build 22 (1.20): with the screen locked and no route, a camera or speed bump is said only when it is on the road the car is driving, not in a side street or a parallel road. v90: build 21 (1.19): Android's own voice is Arabic before Persian, with the Kurdish letters made readable for it. v89: build 20 (1.18): the «نابینا» mode ignores a rough GPS fix with the screen locked, and two quick presses of a volume button ask «لە کوێم؟» / repeat. v84: build 19 (1.17) vibrates through Android itself also with the screen on. v82: build 18 (1.16) vibrates for the «نابینا» mode, also with the screen locked. v79: build 17 (1.15) keeps waiting for the car when two prompts come close together, and Bluetooth without hands-free stays as music. v78: build 16 (1.14) fixes the phone staying awake after arriving, waits for the car's call audio, and a locked-screen voice that could stop for good. v74: build 15 (1.13) keeps the phone from staying awake while parked after a trip, and the map download keeps going with the screen off. v73: build 14 (1.12) warns for cameras and the other reports with the screen locked also without a route. v67: build 13 (1.11) fixes a rare stop of the locked-screen voice. v66: build 12 (1.10) says the speed limits too with the screen locked. v52: build 7 adds the offline map of Iraq (KnOffline). v53: build 8 adds routes and search without internet. v54: build 9 keeps speaking with the screen locked (KnNav). build 10 was the broken 1.8; v57: build 11 (1.9) replaces it, same native code as build 9
@@ -908,6 +909,8 @@ function App() {
   const [follow, setFollow] = useState(true);
   const [demo, setDemo] = useState(false);
   const spoken = useRef({});
+  const recovery = useRef(null);
+  const weakRouteFix = useRef(false);
   const lastReroute = useRef(0);
   const rerouteFails = useRef(0);
   const alerted = useRef({});
@@ -1052,8 +1055,7 @@ function App() {
 
   /* ----- v58: what is on every route, and which one is best ----- */
   const showingRoutes = !nav && sheet === 'routes';
-  const routeInfo = useMemo(() => {
-    if (!routes.length || !showingRoutes) return { list: [], best: 0, fastest: 0, shortest: 0 };
+  function assessRoutes(routes) {
     // v59: only reports that can change which route is better (cameras, bumps and police are left out: there are
     // thousands of them and they never change the choice)
     const rel = liveReports.filter((r) => ROUTE_PENALTY[r.type] > 0 && r.type !== 'bump');
@@ -1074,6 +1076,10 @@ function App() {
     });
     const argmin = (f) => list.reduce((b, x, i) => (f(i) < f(b) ? i : b), 0);
     return { list, best: argmin((i) => list[i].score), fastest: argmin((i) => routes[i].duration), shortest: argmin((i) => routes[i].distance) };
+  }
+  const routeInfo = useMemo(() => {
+    if (!routes.length || !showingRoutes) return { list: [], best: 0, fastest: 0, shortest: 0 };
+    return assessRoutes(routes);
   }, [routes, liveReports, waitAt, showingRoutes]);
   // a new set of routes: start on the best one (the user can still tap another)
   const pickedFor = useRef(null);
@@ -2121,6 +2127,7 @@ function App() {
     const route = given || routes[routeIdx]; if (!route) return;
     if (route.blind) { startCompass().catch(() => {}); blindRef.current = blindFresh(); } // v82: from the tap (an iPhone asks for the compass only then)
     spoken.current = {}; alerted.current = {}; passTrack.current = {};
+    weakRouteFix.current = false; recovery.current = null; lastReroute.current = 0; rerouteFails.current = 0;
     setNav({ route, along: 0, hint: 0, stepIdx: 1, offCount: 0, offDist: 0, startedAt: Date.now() });
     setFollow(true); setSheet('nav'); setDemo(withDemo);
     if (withDemo) { lastFix.current = null; handleFix(route.coords[0], bearing(route.coords[0], route.coords[Math.min(3, route.coords.length - 1)]), 0); }
@@ -2255,10 +2262,65 @@ function App() {
     return () => clearInterval(id);
   }, [demo, nav?.route]); // eslint-disable-line
 
+  function goodFix(r) {
+    return reliable(gpsAcc.current, Date.now() - lastFixAt.current, r.blind ? 20 : cfgOf(r).offRoute);
+  }
+  async function recoverRoute(manual) {
+    const r = nav?.route;
+    if (!r || demo || recovery.current?.route === r) return;
+    if (!pos || !goodFix(r)) return flash('شوێنەکەت ورد نییە، چاوەڕێی GPS بە', 'warn');
+    const ticket = { route: r, manual };
+    recovery.current = ticket;
+    const current = () => recovery.current === ticket && navNow.current?.route === r;
+    lastReroute.current = Date.now();
+    flash('ڕێگاکان بەراورد دەکرێن…', 'warn');
+    if (r.blind) blindSay(['rerouting']); else speakNav(['rerouting'], voiceOn);
+    try {
+      const stops = (r.stops || []).filter(st => !(nav.reached || []).some(q => haversine(q, st) < 5));
+      const options = await fetchRoutes(pos, r.coords[r.coords.length - 1], modeKey(r), r.truck ? 'truck' : vehicle, stops);
+      if (!current() || !goodFix(r) || navNow.current.reached !== nav.reached) return;
+      const route = shortcut(options, assessRoutes(options).list);
+      if (!route || ((r.truck || (r.mode === 'car' && vehicle === 'truck')) && !route.truck)) {
+        flash('ڕێگایەکی گونجاو نەدۆزرایەوە', 'warn');
+        return;
+      }
+      rerouteFails.current = 0;
+      if (r.blind) {
+        const B = blindRef.current;
+        B.offWarned = false; B.offN = 0;
+        setTimeout(() => {
+          if (navNow.current?.route !== route) return;
+          const face = facingNow(true);
+          if (face && posRef.current) sayClock(route, posRef.current, face);
+        }, 1800);
+      }
+      setNav(n => n?.route === r ? { ...n, route, done: (n.done || 0) + n.along,
+        along: 0, hint: 0, stepIdx: 1, offCount: 0, offDist: 0 } : n);
+      flash('ڕێگای نوێ • ' + fmtDist(route.distance) + ' • ' + fmtDuration(route.duration));
+    } catch {
+      if (!current()) return;
+      lastReroute.current = Date.now() + 12000;
+      if (manual || !rerouteFails.current++) flash('ڕێگای نوێ نەدۆزرایەوە، ئینتەرنێت بپشکنە', 'err');
+    } finally {
+      if (recovery.current === ticket) recovery.current = null;
+    }
+  }
+
   // progress, voice, off-route, arrival
   useEffect(() => {
     if (!nav || !pos) return;
     const r = nav.route; const cfg = cfgOf(r);
+    if (!demo && !r.blind && !goodFix(r)) {
+      if (!weakRouteFix.current) flash('GPS ورد نییە، ڕێنمایی ڕێگا ڕاگیرا', 'warn');
+      weakRouteFix.current = true;
+      recovery.current = null;
+      if (nav.offCount) setNav(n => n && { ...n, offCount: 0 });
+      return;
+    }
+    if (weakRouteFix.current) {
+      weakRouteFix.current = false;
+      flash('ڕێنمایی ڕێگا بەردەوامە');
+    }
     const snap = snapOnTrip(pos, r.coords, r.cum, nav.hint, nav.along);
     const remaining = r.distance - snap.along;
     // v46: a stop on the way was reached
@@ -2268,7 +2330,7 @@ function App() {
       setNav((n) => n && { ...n, reached: [...(n.reached || []), nextStop] });
       flash('گەیشتیتە وەستانەکە — دواتر ڕێگاکە بەردەوام دەبێت');
     }
-    if (haversine(pos, r.coords[r.coords.length - 1]) < cfg.arrive || remaining < cfg.arrive * 0.7) {
+    if (haversine(pos, r.coords[r.coords.length - 1]) < cfg.arrive || (snap.dist <= cfg.arrive && remaining < cfg.arrive * 0.7)) {
       if (r.blind) blindSay(['b_arrive']); else speakNav(['arrive'], voiceOn);
       if (!demo) logTrip((nav.done || 0) + Math.max(nav.along, snap.along), nav.startedAt);
       setNav(null); setDemo(false); setSheet('arrived'); M.current?.resetView(); return;
@@ -2299,20 +2361,13 @@ function App() {
         if (B.offWarned && snap.dist < cfg.warn * 0.6) { B.offWarned = false; blindSay(['back_on_path']); }
       }
     }
-    if (snap.dist > cfg.offRoute && !demo && !rough) {
+    if (!demo && !rough && (r.blind ? snap.dist > cfg.offRoute : deviated(snap.dist, cfg.offRoute, gpsAcc.current))) {
       const off = nav.offCount + 1;
-      if (off >= 3 && Date.now() - lastReroute.current > 12000) {
-        lastReroute.current = Date.now();
-        flash('ڕێگای نوێ دەدۆزرێتەوە…', 'warn'); if (r.blind) blindSay(['rerouting']); else speakNav(['rerouting'], voiceOn);
-        // v74: the new route only replaces the route it was asked for (a late answer can't land on a newer trip),
-        // the km already driven are kept for the trip log, and after a failure it waits a minute before trying again
-        fetchRoutes(pos, r.coords[r.coords.length - 1], modeKey(r), r.truck ? 'truck' : vehicle, (r.stops || []).filter((st) => !(nav.reached || []).some((q) => haversine(q, st) < 5)))
-          .then((rs) => { rerouteFails.current = 0; if (r.blind) { B.offWarned = false; B.offN = 0; setTimeout(() => { if (navNow.current?.route !== rs[0]) return; const face = facingNow(true); if (face && posRef.current) sayClock(rs[0], posRef.current, face); }, 1800); } setNav((n) => n && n.route === r ? { ...n, route: rs[0], done: (n.done || 0) + n.along, along: 0, hint: 0, stepIdx: 1, offCount: 0, offDist: 0 } : n); })
-          .catch(() => { lastReroute.current = Date.now() + 48000; if (!rerouteFails.current++) flash('ڕێگای نوێ نەدۆزرایەوە — ئینتەرنێت بپشکنە', 'err'); });
-      }
+      if (off >= (r.blind ? 3 : 2) && Date.now() - lastReroute.current > 8000) recoverRoute(false);
       setNav((n) => n && { ...n, offCount: off, offDist: snap.dist });
       return;
     }
+    if (!recovery.current?.manual) recovery.current = null;
     let stepIdx = r.steps.findIndex((s, i) => i > 0 && s.along > snap.along + 5);
     if (stepIdx < 0) stepIdx = r.steps.length - 1;
     const next = r.steps[stepIdx];
@@ -3548,7 +3603,7 @@ function App() {
           <div className="kw-routes-head"><button className="kw-icon" aria-label="داخستن" onClick={() => { setRouteSets(EMPTY_SETS); setSheet(place ? 'place' : 'home'); M.current?.resetView(); }}><X size={20} /></button><div><small>بۆ</small><b>{place?.name}</b></div></div>
           <div className="kw-modes">
             {Object.entries(MODES).map(([k, m]) => (
-              <button key={k} className={mode === k ? 'on' : ''} aria-pressed={mode === k} onClick={() => chooseMode(k)} aria-pressed={mode === k}><i><m.Icon size={20} /></i><span>{m.label}</span><b>{modeTime(k)}</b></button>
+              <button key={k} className={mode === k ? 'on' : ''} aria-pressed={mode === k} onClick={() => chooseMode(k)}><i><m.Icon size={20} /></i><span>{m.label}</span><b>{modeTime(k)}</b></button>
             ))}
           </div>
           {active && (
@@ -3762,6 +3817,11 @@ function App() {
             <button className="kw-setting kw-sos-row" onClick={() => { closeMenu(); shareSos(); }}><span><Siren size={19} /> SOS — ناردنی شوێنی ئێستام</span><small>بۆ هەر کەسێک</small></button>
             {nav && cloud.on && (
               <button className="kw-setting" onClick={() => { closeMenu(); if (trip) flash('گەشتەکەت پێشتر بە زیندوویی هاوبەش کراوە'); else startLiveTrip(); }}><span><Share2 size={19} /> گەشتی زیندوو</span><small>{trip ? 'هاوبەش کراوە ✓' : 'هاوڕێکەت ئۆتۆمبێلەکەت دەبینێت'}</small></button>
+            )}
+            {nav && !demo && (
+              <button className="kw-setting" onClick={() => { closeMenu(); recoverRoute(true); }}>
+                <span><Navigation size={19} /> ڕێگام ون کردووە</span><small>ڕێگای نوێ بۆ هەمان مەبەست</small>
+              </button>
             )}
             {nav && (
               <button className="kw-setting" onClick={() => { closeMenu(); saveRouteMap(nav.route); }}><span><Download size={19} /> نەخشەی بێ ئینتەرنێت</span><small>ئەم ڕێگایە پاشەکەوت بکە</small></button>
