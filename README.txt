@@ -1,15 +1,8 @@
-ڕێی من • وەشانی یەکەم
-ZIP بکەرەوە و فۆڵدەری index.html لە Vercel وەک پڕۆژەیەکی نوێ بار بکە.
-Application Preset = Other
-Root Directory = ./
-No build command or environment variables required.
-بۆ بەکارهێنانی شوێن پێویستت بە HTTPS و مۆڵەتی Location هەیە.
-بۆ تاقیکردنەوە لە کۆمپیوتەر خاڵی دەستپێک و مەبەست بە دەستی دیاری بکە.
-لەنێو ئەو ڕێگایانەی OSRM دەیانگەڕێنێتەوە کورتترین یان خێراترین هەڵبژێرە.
-کاتێک گەشت چالاکە، دوای دوو پێوانەی وردی دوور لە ڕێگا هەوڵی دۆزینەوەی ڕێگای نوێ دەدات.
-ئەم وەشانە بۆ تاقیکردنەوەیە. پێویستی بە ئینتەرنێتە. داتای هاتوچۆی زیندوو و ڕێنمایی دەنگی نییە.
-Public demo services may throttle or stop. For a public launch, provision dedicated services and replace endpoints in app.js.
-Leaflet 1.9.4 • vendor/LICENSE.txt
-https://operations.osmfoundation.org/policies/tiles/
-https://github.com/komoot/photon
-https://project-osrm.org/
+ڕێی من • ٢
+بۆ پیشاندانی خاڵەکانی OSM مێنیو بکەرەوە و پشکنینی ناوچە هەڵبژێرە. زانیارییەکان تەواو نین.
+بۆ گەشت، مەبەست دیاری بکە و دوای دۆزینەوەی ڕێگا، دەستپێکردنی گەشت هەڵبژێرە.
+پاشەکەوتکردنی گەشت بۆ هێڵ و هەنگاوەکانە. بۆ نەخشە، گەڕان و گۆڕینی ڕێگا ئینتەرنێت پێویستە.
+ڕاپۆرتەکان لە ئامێرەکەت هەڵدەگیرێن و بە لینک هاوبەش دەکرێن. پشکنینی دەنگ و شوێن بە ئامێر و وێبگەڕەکەت بەستراوەتەوە.
+Build with npm run build. Serve dist over HTTPS.
+Public demo endpoints have usage limits. Provision dedicated services before scaling.
+Leaflet 1.9.4 (vendor/LICENSE.txt), OpenStreetMap contributors, Photon, OSRM, Valhalla, Overpass, NASA GIBS Landsat archive, OpenFreeMap, MapLibre GL JS.
