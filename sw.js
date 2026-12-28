@@ -1,5 +1,5 @@
 // Only cache first-party program assets. Never store map tiles or searches here.
-const key = "rey-min-shell-v3.0";
+const key = "rey-min-shell-v4.0";
 const assets = [
   "/",
   "/index.html",
@@ -11,6 +11,8 @@ const assets = [
   "/manifest.webmanifest",
   "/vendor/leaflet.js",
   "/vendor/leaflet.css",
+  "/vendor/maplibre-gl.css",
+  "/vendor/maplibre-gl.js",
 ];
 self.addEventListener("install", (e) =>
   e.waitUntil(caches.open(key).then((cache) => cache.addAll(assets))),

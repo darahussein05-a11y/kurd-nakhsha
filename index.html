@@ -4,29 +4,33 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="theme-color" content="#083d42" />
-    <title>ڕێی من • V3</title>
+    <title>ڕێی من • V4</title>
     <link rel="stylesheet" href="vendor/leaflet.css" />
     <link rel="manifest" href="manifest.webmanifest" />
     <link rel="apple-touch-icon" href="icon192.png" />
     <link rel="icon" href="pin.svg" />
+    <link rel="stylesheet" href="/vendor/maplibre-gl.css" />
     <link rel="stylesheet" href="style.css" />
   </head>
   <body>
     <div id="map" aria-label="نەخشە"></div>
+    <div id="gl" aria-label="نەخشەی سێ ڕەهەندی" hidden></div>
     <main>
       <header>
         <button id="tools" aria-label="مێنیوی سەرەکی" aria-controls="sheet">
           ☰ مێنیو</button
-        ><strong>ڕێی من</strong><span id="speed"></span
+        ><strong class="brand">ڕێی من</strong><span id="mini" hidden></span
+        ><button class="primary" id="shortcut" hidden>ڕێگا</button
+        ><button hidden id="end">وەستان</button><span id="speed"></span
         ><button id="fold" aria-label="شاردنەوەی پەڕە">−</button>
       </header>
-      <button hidden id="end" style="width: 100%">وەستاندنی گەشت</button>
+
       <div id="drive" hidden>
         <div id="stats"></div>
         <button id="rescue">ڕێگام ون کردووە</button>
       </div>
       <div id="guide" role="status" hidden></div>
-      <section id="panel">
+      <section id="panel" hidden>
         <form>
           <input
             required
@@ -81,6 +85,22 @@
       <output id="length"></output><button id="undo">گەڕانەوە</button
       ><button id="finish">تەواو</button>
     </div>
+    <aside>
+      <button id="here" aria-label="شوێنی من" title="شوێنی من">
+        <svg
+          width="23"
+          height="23"
+          viewBox="0 0 24 24"
+          stroke="currentColor"
+          fill="none"
+          stroke-width="2"
+        >
+          <circle cx="12" cy="12" r="8" />
+          <circle cx="12" cy="12" r="3" fill="currentColor" />
+          <path d="M12 0v4m0 16v4M0 12h4m16 0h4" />
+        </svg></button
+      ><button id="overview" aria-label="هەموو ڕێگا" hidden>⛶</button>
+    </aside>
     <nav>
       <button id="view3">3D</button><button id="sat">ئاسمانی</button
       ><button id="report">ڕاپۆرت</button>
@@ -88,7 +108,7 @@
     <dialog id="sheet" aria-label="مێنیوی ڕێی من">
       <header>
         <img src="pin.svg" width="36" alt="" /><strong>ڕێی من</strong
-        ><span class="tag">V3</span
+        ><span class="tag">V4</span
         ><button class="close" aria-label="داخستن">✕</button>
       </header>
       <section>
@@ -320,10 +340,7 @@
         <div id="items"></div>
       </section>
     </dialog>
-    <dialog id="scene">
-      <div id="gl"></div>
-      <button class="close">داخستن ×</button>
-    </dialog>
+
     <script src="vendor/leaflet.js"></script>
     <script src="app.js"></script>
   </body>

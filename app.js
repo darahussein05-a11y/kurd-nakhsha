@@ -70,6 +70,7 @@ const pad = () => ({
 });
 function show(p, z = 16) {
   map.fitBounds([p, p], { ...pad(), maxZoom: z });
+  focus3(p, z);
 }
 function button(parent, name, fn) {
   const el = document.createElement("button");
@@ -103,16 +104,22 @@ function marker(p, name, color, group = map) {
 function origin(p) {
   a = p;
   positionText();
+  compact();
+  sync3();
   am?.remove();
   am = marker(p, "١", "#225eca");
 }
 function fold(v) {
   $("panel").hidden = v;
-  $("fold").textContent = v ? "+" : "−";
+  $("fold").textContent = v ? (selected ? "وردەکاری" : "گەڕان") : "×";
+  $("fold").setAttribute("aria-label", v ? "گەڕان و وردەکاریی ڕێگا" : "داخستن");
+  compact();
+  document.querySelector("main").scrollTop = 0;
   $("fold").setAttribute("aria-expanded", String(!v));
 }
 $("fold").onclick = () => fold(!$("panel").hidden);
 function choose(t) {
+  if (t) fold(true);
   action = t;
   for (const name of ["via", "start", "report"])
     $(name).classList.toggle("active", t === name);
@@ -126,13 +133,15 @@ function stop() {
   silence();
   $("drive").hidden = true;
   positionText();
+  compact();
+  sync3();
   miss = 0;
   $("watch").textContent = "دەستپێکردنی گەشت";
   $("end").hidden = true;
   $("guide").hidden = true;
   $("speed").textContent = "";
   spoken = "";
-  fold(false);
+  fold(true);
 }
 function reset() {
   stop();
@@ -142,6 +151,8 @@ function reset() {
   line = selected = null;
   routes = [];
   $("trip").hidden = true;
+  compact();
+  sync3();
   choose("");
   search++;
   $("results").replaceChildren();
@@ -150,12 +161,15 @@ function target(p) {
   reset();
   b = p;
   positionText();
+  compact();
+  sync3();
   bm?.remove();
   bm = marker(p, "٢", "#bc4504");
   say(a ? "ئێستا ڕێگا بدۆزەوە." : "شوێنی خۆت یان خاڵی دەستپێک دیاری بکە.");
 }
 function renderStops() {
   points.clearLayers();
+  sync3();
   $("stops").replaceChildren();
   stops.forEach((p, i) => {
     marker(p, String(i + 1), "#7848a9", points);
@@ -190,6 +204,7 @@ function pick(p) {
     say("وەستان زیاد کرا.");
   } else if (action === "start") {
     reset();
+    manualStart = true;
     origin(p);
     say(b ? "ئێستا ڕێگا بدۆزەوە." : "مەبەست دیاری بکە.");
   } else target(p);
@@ -208,7 +223,13 @@ $("clear").onclick = () => {
   am?.remove();
   bm?.remove();
   a = b = null;
+  manualStart = false;
+  stopFix();
+  fixLayer?.remove();
+  fix = null;
   positionText();
+  compact();
+  sync3();
   stops = [];
   renderStops();
   $("q").value = "";
@@ -245,7 +266,7 @@ document.querySelector("form").onsubmit = async (e) => {
   if ($("localMode").checked || !navigator.onLine) return localList(q, false);
   say("دەگەڕێم…");
   try {
-    const center = map.getCenter(),
+    const center = centerPoint(),
       data = await json(
         "https://photon.komoot.io/api/?limit=7&lat=" +
           center.lat.toFixed(2) +
@@ -516,6 +537,7 @@ function selectRoute(r) {
   $("watch").disabled = r.blocked && watch === null;
   if (watch === null) {
     $("panel").prepend($("trip"));
+    fold(true);
     document.querySelector("main").scrollTop = 0;
   }
   for (const s of r.steps) {
@@ -524,14 +546,19 @@ function selectRoute(r) {
     $("steps").append(li);
   }
   say(r.blocked ? "ڕێگایەکی تر هەڵبژێرە." : "ڕێگا ئامادەیە.");
-  if (watch === null)
+  sync3();
+  compact();
+  if (watch === null) {
     map.fitBounds(line.getBounds().extend(a).extend(b), pad());
+    fitScene();
+  }
 }
 async function route() {
   if (!b) return say("سەرەتا مەبەست دیاری بکە.");
   if (!a) return gps(true);
   const id = ++rev;
   busy = true;
+  compact();
   last = Date.now();
   miss = 0;
   choose("");
@@ -561,6 +588,7 @@ async function route() {
       );
   } finally {
     if (id === rev) busy = false;
+    compact();
   }
 }
 function announce(t, key) {
@@ -668,6 +696,7 @@ function navigate(c) {
 }
 function gps(run = false, track = false, resume = false) {
   if (!navigator.geolocation) return say("شوێن بە دەستی دیاری بکە.");
+  stopFix();
   stop();
   rev++;
   busy = false;
@@ -687,7 +716,9 @@ function gps(run = false, track = false, resume = false) {
       );
     }
     const p = L.latLng(c.latitude, c.longitude);
+    updateFix(p);
     if (!track) {
+      manualStart = false;
       if (!run) reset();
       origin(p);
       if (run)
@@ -708,11 +739,15 @@ function gps(run = false, track = false, resume = false) {
       }
       return;
     }
+    manualStart = false;
     origin(p);
     navigate(c);
   }
   function fail() {
     if (token === loc) {
+      fix = null;
+      fixLayer?.remove();
+      sync3();
       stop();
       say("شوێن وەرنەگیرا. مۆڵەتی Location بپشکنە یان بە دەستی دیاری بکە.");
     }
@@ -724,6 +759,7 @@ function gps(run = false, track = false, resume = false) {
     keep();
     fold(true);
     $("drive").hidden = false;
+    positionText();
     $("stats").textContent = "چاوەڕێی GPS…";
     $("end").hidden = false;
   } else navigator.geolocation.getCurrentPosition(ok, fail, opts);
@@ -895,7 +931,7 @@ $("hazards").onclick = async () => {
   if (Date.now() - lastScan < 30000)
     return say("پاش ٣٠ چرکە دووبارە تاقی بکەوە.");
   lastScan = Date.now();
-  const p = map.getCenter(),
+  const p = centerPoint(),
     around = "(around:4000," + p.lat.toFixed(4) + "," + p.lng.toFixed(4) + ")";
   say("پشکنینی دەوروبەری ناوەندی نەخشە…");
   try {
@@ -937,70 +973,353 @@ $("hazards").onclick = async () => {
   }
 };
 $("sat").onclick = () => {
+  if (scene || loading3) hide3();
   const on = map.hasLayer(streets);
   map.removeLayer(on ? streets : sat);
   (on ? sat : streets).addTo(map);
-  $("sat").textContent = on ? "شەقام" : "مانگ";
+  $("sat").textContent = on ? "شەقام" : "ئاسمانی";
   if (on) {
     if (map.getZoom() > 12) map.setZoom(12);
     say("وێنەی ئەرشیفی Landsat • ساڵی ٢٠٠٠");
   } else say("نەخشەی شەقام");
 };
-let scene;
-$("scene").onclose = () => {
-  scene?.remove();
+let scene = null,
+  loading3 = false,
+  ready3 = false,
+  markers3 = [],
+  timer3;
+let fix = null,
+  fixLayer = null,
+  fixWatch = null,
+  manualStart = false;
+const ll = (p) => [p.lng, p.lat];
+function centerPoint() {
+  if (!ready3) return map.getCenter();
+  const p = scene.getCenter();
+  return L.latLng(p.lat, p.lng);
+}
+function mapInsets() {
+  const top = Math.ceil(
+    document.querySelector("main").getBoundingClientRect().bottom,
+  );
+  return innerWidth <= 640
+    ? {
+        top: Math.min(top + 26, innerHeight * 0.55),
+        bottom: 120,
+        right: 48,
+        left: 48,
+      }
+    : {
+        top: 60,
+        bottom: 120,
+        right: Math.min(462, innerWidth * 0.57),
+        left: 54,
+      };
+}
+function fitScene(overview = false) {
+  if (!ready3) return;
+  const pts = [a, b, ...stops, ...(selected?.path || [])].filter(Boolean);
+  if (watch !== null && fix && !overview) {
+    focus3(fix);
+    return;
+  }
+  if (pts.length > 1) {
+    scene.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
+    const bounds = new maplibregl.LngLatBounds();
+    for (const p of pts) bounds.extend(ll(p));
+    scene.fitBounds(bounds, {
+      duration: 0,
+      maxZoom: 16,
+      padding: mapInsets(),
+      pitch: 38,
+      bearing: 0,
+    });
+  } else if (pts.length) focus3(pts[0]);
+  else if (fix) focus3(fix);
+}
+function focus3(p, z = 16) {
+  if (!ready3) return;
+  scene.jumpTo({
+    center: ll(p),
+    zoom: Math.max(1, z - 0.5),
+    pitch: 50,
+    bearing: scene.getBearing(),
+    padding: mapInsets(),
+  });
+}
+function lineData(pts) {
+  return {
+    type: "FeatureCollection",
+    features:
+      pts?.length > 1
+        ? [
+            {
+              type: "Feature",
+              properties: {},
+              geometry: { type: "LineString", coordinates: pts.map(ll) },
+            },
+          ]
+        : [],
+  };
+}
+function paint3() {
+  if (!ready3) return;
+  for (const m of markers3) m.remove();
+  markers3 = [];
+  function pin(p, kind, label, title) {
+    if (!p) return;
+    const el = document.createElement("div");
+    el.className = "pin3 " + kind;
+    el.textContent = label;
+    el.title = title;
+    el.setAttribute("aria-label", title);
+    markers3.push(
+      new maplibregl.Marker({
+        element: el,
+        anchor: "center",
+        opacityWhenCovered: "1",
+      })
+        .setLngLat(ll(p))
+        .addTo(scene),
+    );
+  }
+  scene.getSource("trip").setData(lineData(selected?.path));
+  scene.getSource("tape").setData(lineData(measure));
+  scene.setPaintProperty(
+    "trip-line",
+    "line-color",
+    selected?.blocked ? "#cf4334" : "#0075bf",
+  );
+  if (a && (!fix || a.distanceTo(fix) > 14)) pin(a, "start3", "١", "دەستپێک");
+  stops.forEach((p, i) => pin(p, "via3", String(i + 1), "وەستان"));
+  pin(b, "end3", "٢", "مەبەست");
+  pin(fix, "gps3", "", "شوێنی من");
+  const hazards = [];
+  for (const group of [flags, crowd])
+    group.eachLayer((m) =>
+      hazards.push({
+        type: "Feature",
+        properties: { color: m.options.fillColor },
+        geometry: { type: "Point", coordinates: ll(m.getLatLng()) },
+      }),
+    );
+  scene
+    .getSource("alerts")
+    .setData({ type: "FeatureCollection", features: hazards });
+}
+let queued = false;
+function sync3() {
+  if (!queued) {
+    queued = true;
+    requestAnimationFrame(() => {
+      queued = false;
+      paint3();
+    });
+  }
+}
+function updateFix(p) {
+  fix = p;
+  fixLayer?.remove();
+  fixLayer = L.circleMarker(p, {
+    radius: 9,
+    weight: 3,
+    color: "white",
+    fillColor: "#0976fc",
+    fillOpacity: 1,
+    interactive: false,
+  }).addTo(map);
+  sync3();
+}
+function stopFix() {
+  if (fixWatch !== null) navigator.geolocation.clearWatch(fixWatch);
+  fixWatch = null;
+}
+function locateHere(center = true) {
+  if (!navigator.geolocation) return say("Location بەردەست نییە.");
+  if (watch !== null) {
+    if (fix) show(fix);
+    else say("چاوەڕێی GPS…");
+    return;
+  }
+  stopFix();
+  let first = true;
+  const ok = (pos) => {
+    const c = pos.coords;
+    if (c.accuracy > 60 || Date.now() - pos.timestamp > 20000) {
+      if (first) say("شوێنەکە ناوردە. Precise Location چالاک بکە.");
+      return;
+    }
+    const p = L.latLng(c.latitude, c.longitude);
+    updateFix(p);
+    if (!manualStart && !selected && !busy && watch === null) origin(p);
+    if (first && !selected && b && !manualStart && ready3) fitScene();
+    if (first) {
+      first = false;
+      if (center || (!b && !selected)) show(p);
+      say("وردی شوێن • " + Math.round(c.accuracy) + " مەتر");
+    }
+  };
+  const fail = () => {
+    stopFix();
+    fix = null;
+    fixLayer?.remove();
+    sync3();
+    say("بۆ پیشاندانی شوێنت مۆڵەتی Location بدە و GPS چالاک بکە.");
+  };
+  const options = {
+    enableHighAccuracy: true,
+    maximumAge: 5000,
+    timeout: 16000,
+  };
+  if (ready3) fixWatch = navigator.geolocation.watchPosition(ok, fail, options);
+  else navigator.geolocation.getCurrentPosition(ok, fail, options);
+}
+function hide3() {
+  clearTimeout(timer3);
+  stopFix();
+  const old = scene;
+  if (ready3) {
+    const p = old.getCenter();
+    map.setView([p.lat, p.lng], Math.min(19, Math.round(old.getZoom() + 1)), {
+      animate: false,
+    });
+  }
   scene = null;
-};
+  loading3 = ready3 = false;
+  markers3 = [];
+  old?.remove();
+  $("gl").hidden = true;
+  $("view3").textContent = "3D";
+  $("view3").setAttribute("aria-pressed", "false");
+  document.body.classList.remove("three");
+  if (selected && watch === null)
+    map.fitBounds(line.getBounds().extend(a).extend(b), pad());
+  else if (fix && watch !== null) show(fix);
+}
+function fail3() {
+  hide3();
+  say("3D نەکرایەوە. نەخشەی 2D بەردەستە.");
+}
 $("view3").onclick = async () => {
-  const dialog = $("scene");
-  dialog.showModal();
+  if (scene || loading3) {
+    hide3();
+    return;
+  }
+  if ($("localMode").checked)
+    return say("3D پێویستی بە ئینتەرنێتە. ئۆفلاین بکوژێنەوە.");
+  fold(true);
+  loading3 = true;
+  $("view3").textContent = "…";
+  timer3 = setTimeout(fail3, 20000);
   try {
     if (!window.maplibregl) {
-      const css = document.createElement("link");
-      css.rel = "stylesheet";
-      css.href = "https://unpkg.com/maplibre-gl@5.6.2/dist/maplibre-gl.css";
-      document.head.append(css);
       await new Promise((resolve, reject) => {
         const script = document.createElement("script");
-        script.src = "https://unpkg.com/maplibre-gl@5.6.2/dist/maplibre-gl.js";
+        script.src = "/vendor/maplibre-gl.js";
         script.onload = resolve;
         script.onerror = reject;
         document.head.append(script);
       });
     }
-    if (!dialog.open || scene) return;
-    const p = b || map.getCenter(),
-      gl = (scene = new maplibregl.Map({
-        container: "gl",
-        style: "https://tiles.openfreemap.org/styles/liberty",
-        center: [p.lng, p.lat],
-        pitch: 58,
-        zoom: 16,
-        bearing: -20,
-      }));
-    gl.addControl(new maplibregl.NavigationControl(), "top-left");
-    gl.on("load", () => {
-      if (selected)
+    if (!loading3 || scene) return;
+    $("gl").hidden = false;
+    const gl = (scene = new maplibregl.Map({
+      container: "gl",
+      style: "https://tiles.openfreemap.org/styles/liberty",
+      center: ll(map.getCenter()),
+      zoom: Math.max(1, map.getZoom() - 1),
+      pitch: 48,
+      attributionControl: false,
+    }));
+    gl.addControl(
+      new maplibregl.AttributionControl({ compact: true }),
+      "bottom-left",
+    );
+    gl.on("click", (e) => {
+      const p = L.latLng(e.lngLat.lat, e.lngLat.lng);
+      if (measure) measurePoint(p);
+      else pick(p);
+      sync3();
+    });
+    gl.on("webglcontextlost", () => {
+      if (gl === scene) fail3();
+    });
+    gl.once("load", () => {
+      if (gl !== scene) return;
+      try {
+        for (const id of ["trip", "tape", "alerts"])
+          gl.addSource(id, { type: "geojson", data: lineData([]) });
+        for (const [id, source, color, width] of [
+          ["trip-border", "trip", "white", 10],
+          ["trip-line", "trip", "#0075bf", 6],
+          ["tape-line", "tape", "#c43178", 4],
+        ])
+          gl.addLayer({
+            id,
+            type: "line",
+            source,
+            layout: { "line-join": "round", "line-cap": "round" },
+            paint: { "line-color": color, "line-width": width },
+          });
         gl.addLayer({
-          id: "route",
-          type: "line",
-          source: {
-            type: "geojson",
-            data: {
-              type: "LineString",
-              coordinates: selected.path.map((p) => [p.lng, p.lat]),
-            },
+          id: "alerts-layer",
+          type: "circle",
+          source: "alerts",
+          paint: {
+            "circle-radius": 7,
+            "circle-color": ["get", "color"],
+            "circle-stroke-color": "white",
+            "circle-stroke-width": 2,
           },
-          paint: { "line-color": "#0083c4", "line-width": 6 },
         });
-      if (b) new maplibregl.Marker().setLngLat([b.lng, b.lat]).addTo(gl);
+        ready3 = true;
+        loading3 = false;
+        clearTimeout(timer3);
+        document.body.classList.add("three");
+        $("view3").textContent = "2D";
+        $("view3").setAttribute("aria-pressed", "true");
+        paint3();
+        fitScene();
+        if (watch === null) locateHere(false);
+      } catch {
+        fail3();
+      }
     });
   } catch {
-    dialog.close();
-    say("دیمەنی 3D لەم وێبگەڕە بەردەست نییە.");
+    fail3();
   }
 };
-("use strict");
+$("here").onclick = () => locateHere(true);
+$("overview").onclick = () => {
+  fold(true);
+  if (ready3) fitScene(true);
+  else if (line) map.fitBounds(line.getBounds().extend(a).extend(b), pad());
+  else if (b || fix || a) show(b || fix || a);
+};
+$("shortcut").onclick = () => {
+  if (selected) $("watch").click();
+  else $("go").click();
+};
+function compact() {
+  const active = watch !== null;
+  $("shortcut").hidden = !b || active || !$("panel").hidden;
+  $("shortcut").disabled = busy || !!selected?.blocked;
+  $("shortcut").textContent = busy
+    ? "…"
+    : selected
+      ? "دەستپێکردن"
+      : "ڕێگا بدۆزەوە";
+  $("overview").hidden = !selected;
+  $("mini").hidden = !selected || active || !$("panel").hidden;
+  if (selected)
+    $("mini").textContent = selected.blocked
+      ? "⚠ ڕێگا داخراوە"
+      : distance(selected.distance) +
+        " • " +
+        Math.ceil(selected.time / 60) +
+        " خولەک";
+}
+
 const sheet = $("sheet"),
   closeSheet = () => sheet.close();
 function tab(id) {
@@ -1047,6 +1366,7 @@ function positionText() {
 $("reverse").onclick = () => {
   if (!a || !b || watch !== null) return;
   const x = a;
+  manualStart = true;
   origin(b);
   target(x);
   stops.reverse();
@@ -1140,6 +1460,7 @@ const ruler = L.polyline([], {
 }).addTo(map);
 function measurePoint(p) {
   if (p) measure.push(p);
+  sync3();
   ruler.setLatLngs(measure);
   $("length").textContent = distance(
     measure.reduce((d, x, i) => (i ? d + x.distanceTo(measure[i - 1]) : 0), 0),
@@ -1160,6 +1481,7 @@ $("undo").onclick = () => {
 $("finish").onclick = () => {
   ruler.setLatLngs([]);
   measure = null;
+  sync3();
   $("measure").hidden = true;
   fold(watch !== null);
   say("پێوانە تەواو بوو.");
@@ -1309,7 +1631,7 @@ const overpass = (query) =>
 let nearAt = 0;
 for (const [label, kind] of Object.entries(categories))
   button($("near"), label, async () => {
-    const c = map.getCenter(),
+    const c = centerPoint(),
       msg = $("nearMsg");
     $("nearList").replaceChildren();
     if (!navigator.onLine || $("localMode").checked)
@@ -1512,6 +1834,7 @@ async function loadAreas() {
   localChange();
 }
 function localChange() {
+  if ($("localMode").checked && (scene || loading3)) hide3();
   vector.clearLayers();
   graph.clear();
   const enabled = $("localMode").checked;
@@ -1571,7 +1894,7 @@ window.addEventListener("offline", () => {
 $("download").onclick = async () => {
   if (packs.length >= 8) return alert("سەرەتا ناوچەیەکی کۆن بسڕەوە.");
   if (watch !== null) return alert("سەرەتا گەشت بوەستێنە.");
-  const center = map.getCenter(),
+  const center = centerPoint(),
     name = prompt(
       "ناوی ناوچە",
       center.lat.toFixed(3) + ", " + center.lng.toFixed(3),
@@ -1628,7 +1951,7 @@ $("download").onclick = async () => {
   }
 };
 function localList(q, near) {
-  const center = map.getCenter(),
+  const center = centerPoint(),
     list = packs
       .flatMap((p) => p.pois)
       .filter((f) =>
@@ -1713,6 +2036,8 @@ function offlineRoute(pts) {
   return [{ path, steps, distance: length, duration: length / 1.2 }];
 }
 
+for (const layer of [flags, crowd]) layer.on("layeradd layerremove", sync3);
+fold(true);
 const shared = parsePoint(new URLSearchParams(location.search).get("at") || "");
 if (shared) {
   target(shared);
