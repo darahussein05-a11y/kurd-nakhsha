@@ -1,19 +1,15 @@
-<!doctype html>
-<html lang="ckb" dir="rtl">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
-    <meta name="theme-color" content="#1a8cff" />
-    <meta name="apple-mobile-web-app-title" content="Kurd Nakhsha" />
-    <meta name="format-detection" content="telephone=no" />
-    <meta name="description" content="Kurd Nakhsha (کورد نەخشە) — ڕێگای باشتر بۆ هەمووان" />
-    <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <link rel="icon" type="image/png" href="/icon-192.png" />
-    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-    <link rel="manifest" href="/manifest.webmanifest" />
-    <title>Kurd Nakhsha | ڕێگای باشتر بۆ هەمووان</title>
-  </head>
-  <body><div id="root"></div><script type="module" src="/src/main.jsx"></script></body>
-</html>
+<!doctype html><html lang="ckb" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#073e42"><title>ڕێی من</title>
+<link rel="stylesheet" href="vendor/leaflet.css"><link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="pin.svg">
+<style>
+*{box-sizing:border-box}body{margin:0;color:#123b3f;font:16px/1.6 Tahoma,Arial,sans-serif}#map{position:absolute;inset:0;background:#deeae4;z-index:0}main{position:absolute;right:18px;top:18px;width:min(385px,calc(100% - 36px));border-radius:23px;background:white;box-shadow:0 8px 35px #082c3e30;overflow:auto;max-height:calc(100dvh - 60px)}
+header,.row,form{display:flex;align-items:center;gap:8px}header{background:#073e42;color:white;padding:14px 18px}header strong{font-size:22px}small{font-size:12px}section{padding:14px}input,button,select{font:inherit;color:inherit;border:0;background:#edf4f2;padding:10px;border-radius:12px;min-width:0}button,select{cursor:pointer;font-weight:bold}button:hover{filter:brightness(.94)}button:disabled{opacity:.55}input,.row>*{flex:1}button.primary{background:#007669;color:white}button.active{background:#ffdb88}.row{margin-top:9px}#msg{font-size:14px;margin:10px 0;color:#34565a}#results{max-height:26vh;overflow:auto}#results button{width:100%;margin-top:4px;text-align:right;font-size:14px}#summary{border-top:1px solid #ddd;margin-top:10px;padding-top:8px;font-size:18px;color:#00665e}details{font-size:12px;margin-top:10px;color:#506569}summary{cursor:pointer}.marker{border:3px solid white;border-radius:50%;box-shadow:0 2px 8px #0005;color:white;text-align:center;line-height:26px;font-weight:bold}.leaflet-control-attribution{font-size:10px}
+@media(max-width:600px){main{top:8px;right:8px;width:calc(100% - 16px);max-height:51dvh}header{padding:5px 12px}section{padding:9px}button,select{font-size:14px}#msg{margin:5px 0}}
+</style>
+<div id="map"></div><main><header><img src="pin.svg" width="34" alt=""><strong>ڕێی من</strong><small style="margin-right:auto">نەخشەی گەشت بە ئۆتۆمبێل</small></header>
+<section><form><input required maxlength="140" id="q" placeholder="ناوی شار، گەڕەک یان شوێن" aria-label="گەڕان"><button class="primary">بگەڕێ</button></form><div id="results"></div>
+<div class="row"><button id="gps">◎ شوێنی من</button><button id="start">دیاریکردنی دەستپێک</button></div>
+<p id="msg" role="status">بۆ دیاریکردنی مەبەست، لەسەر نەخشەکە دابگرە یان بگەڕێ.</p>
+<div class="row"><select id="mode" aria-label="جۆری ڕێگا"><option value="duration">خێراترین</option><option value="distance">کورتترین</option></select><button class="primary" id="go">ڕێگا بدۆزەوە</button><button id="clear" style="flex:0 0 42px" aria-label="پاککردنەوە">✕</button></div>
+<div id="trip" hidden><strong id="summary" style="display:block"></strong><div class="row"><button id="watch">دەستپێکردنی گەشت</button><button id="lost">ڕێگام ون کردووە</button></div></div>
+<details><summary>وردی و تایبەتمەندی</summary>شوێنی دەستپێک شینە و مەبەست پرتەقاڵییە. ڕێگا لەنێو ئەو هەڵبژاردانەدا دیاری دەکرێت کە OSRM دەیانگەڕێنێتەوە. کات خەمڵاندنە و هاتوچۆی زیندوو لەبەرچاو ناگیرێت. لە کاتی گەشتدا پەڕەکە کراوە بهێڵەرەوە. دەقی گەڕان بۆ Photon و خاڵەکانی ڕێگا بۆ OSRM دەنێردرێن. نەخشە لە OpenStreetMap وەردەگیرێت.</details>
+</section></main><script src="vendor/leaflet.js"></script><script src="app.js"></script></html>
