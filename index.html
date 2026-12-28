@@ -4,9 +4,10 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="theme-color" content="#083d42" />
-    <title>ڕێی من • نەخشە و گەشت</title>
+    <title>ڕێی من • V3</title>
     <link rel="stylesheet" href="vendor/leaflet.css" />
     <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="icon192.png" />
     <link rel="icon" href="pin.svg" />
     <link rel="stylesheet" href="style.css" />
   </head>
@@ -14,11 +15,16 @@
     <div id="map" aria-label="نەخشە"></div>
     <main>
       <header>
-        <img src="pin.svg" width="32" alt="" /><strong>ڕێی من</strong
-        ><span id="speed"></span><button id="tools">مێنیو ☰</button
+        <button id="tools" aria-label="مێنیوی سەرەکی" aria-controls="sheet">
+          ☰ مێنیو</button
+        ><strong>ڕێی من</strong><span id="speed"></span
         ><button id="fold" aria-label="شاردنەوەی پەڕە">−</button>
       </header>
       <button hidden id="end" style="width: 100%">وەستاندنی گەشت</button>
+      <div id="drive" hidden>
+        <div id="stats"></div>
+        <button id="rescue">ڕێگام ون کردووە</button>
+      </div>
       <div id="guide" role="status" hidden></div>
       <section id="panel">
         <form>
@@ -35,6 +41,9 @@
         <div class="row">
           <button id="gps">◎ شوێنی من</button><button id="start">دەستپێک</button
           ><button id="via">+ وەستان</button>
+        </div>
+        <div id="itinerary" hidden>
+          <span id="coords"></span><button id="reverse">⇅ پێچەوانە</button>
         </div>
         <div id="stops"></div>
         <div class="row">
@@ -68,64 +77,219 @@
       </section>
       <div id="msg" role="status">مەبەست لەسەر نەخشە دیاری بکە یان بگەڕێ.</div>
     </main>
+    <div id="measure" hidden>
+      <output id="length"></output><button id="undo">گەڕانەوە</button
+      ><button id="finish">تەواو</button>
+    </div>
     <nav>
-      <button id="view3">3D</button><button id="sat">مانگ</button
+      <button id="view3">3D</button><button id="sat">ئاسمانی</button
       ><button id="report">ڕاپۆرت</button>
     </nav>
-    <dialog id="sheet">
+    <dialog id="sheet" aria-label="مێنیوی ڕێی من">
       <header>
-        <strong>ڕێکخستن و شوێنەکان</strong><button class="close">داخستن</button>
+        <img src="pin.svg" width="36" alt="" /><strong>ڕێی من</strong
+        ><span class="tag">V3</span
+        ><button class="close" aria-label="داخستن">✕</button>
       </header>
       <section>
-        <div class="row">
-          <button id="save">☆ پاشەکەوت</button
-          ><button id="share">هاوبەشکردن</button>
+        <div class="quick">
+          <button id="quickGPS">◎ شوێنی من</button
+          ><button id="quickLost">ڕێگام ون کردووە</button>
         </div>
-        <div id="places"></div>
-        <h3>ڕێگای پاشەکەوتکراو</h3>
-        <small
-          >بۆ بێ ئینتەرنێت تەنها هێڵ و هەنگاوەکانی یەک گەشت لەسەر ئامێرەکەت
-          هەڵدەگیرێن. نەخشەی شەقام و دۆزینەوەی ڕێگای نوێ پێویستیان بە
-          ئینتەرنێتە.</small
-        >
-        <div class="row">
-          <button id="storeTrip">هەڵگرتن</button
-          ><button id="openTrip">کردنەوە</button
-          ><button id="deleteTrip">سڕینەوە</button>
+        <div id="tabs" role="group" aria-label="بەشەکان">
+          <button data-id="travel">گەشت</button
+          ><button data-id="local">دەوروبەر</button
+          ><button data-id="traffic">ڕاپۆرت</button
+          ><button data-id="sound">دەنگ</button
+          ><button data-id="offline">ئۆفلاین</button
+          ><button data-id="settings">ڕێکخستن</button>
         </div>
-        <h3>ڕێنمایی</h3>
-        <label
-          ><input type="checkbox" id="voice" /> خوێندنەوە بە دەنگی ئامێر</label
-        >
-        <label
-          ><input type="checkbox" id="access" /> نووسینی گەورە و لەرین</label
-        >
-        <label><input type="checkbox" id="dark" /> ڕەنگی شەو</label>
-        <label
-          ><input type="checkbox" id="follow" checked /> بەدواداچوونی
-          شوێنم</label
-        >
-        <label
-          >سنووری خێرایی بە کم/کاتژمێر
-          <input type="number" min="0" max="160" id="limit" value="0"
-        /></label>
-        <small
-          >سنوورەکە خۆت دیاری دەکەیت. بە ٠ دوای پشکنینی ناوچە، سنووری خەمڵێنراوی
-          OSM بۆ ئۆتۆمبێل لە نزیکەی ١٫٢ کم بە ~ پیشان دەدرێت. نیشانەی شەقام
-          لەپێشترە.</small
-        >
-        <div class="row">
-          <button id="hazards">پشکنینی کامێرا، بەرزایی و خێرایی</button>
+        <div id="travel" class="page">
+          <h3>شوێنەکانی من</h3>
+          <div id="shortcuts"></div>
+          <small>مەبەست لە نەخشە دیاری بکە، پاشان بە دوگمەی + هەڵیبگرە.</small>
+          <div class="row">
+            <button id="save">☆ پاشەکەوت</button
+            ><button id="share">هاوبەشکردن</button>
+          </div>
+          <div id="places"></div>
+
+          <h3>هەڵبژاردنی ڕێگا</h3>
+          <div id="modes" class="grid"></div>
+          <label
+            ><input id="avoidToll" type="checkbox" /> کەمکردنەوەی ڕێگای بە
+            پارە</label
+          >
+          <label
+            ><input id="avoidFree" type="checkbox" /> کەمکردنەوەی ڕێگای
+            خێرا</label
+          >
+          <label
+            ><input id="avoidFerry" type="checkbox" /> کەمکردنەوەی کەشتی</label
+          >
+          <small
+            >بۆ ئۆتۆمبێل و بارهەڵگر. هەڵبژاردنەکان پەیوەستن بە ڕێگا
+            بەردەستەکان.</small
+          >
+          <details>
+            <summary>قەبارەی بارهەڵگر</summary>
+            <label
+              >بەرزی (م)
+              <input
+                id="height"
+                type="number"
+                min="1"
+                max="10"
+                step="0.1"
+                value="4.1"
+            /></label>
+            <label
+              >پانی (م)
+              <input
+                id="width"
+                type="number"
+                min="1"
+                max="10"
+                step="0.1"
+                value="2.6"
+            /></label>
+            <label
+              >کێش (تەن)
+              <input
+                id="weight"
+                type="number"
+                min="1"
+                max="100"
+                step="0.1"
+                value="21"
+            /></label>
+          </details>
+          <button id="plan" class="primary wide">دۆزینەوەی ڕێگا</button>
+          <h3>ئامرازەکان</h3>
+          <div class="row">
+            <button id="ruler">پێوانەی دووری</button
+            ><button id="export">داگرتنی GPX</button>
+          </div>
         </div>
-        <details>
-          <summary>سەرچاوە و تایبەتمەندی</summary>
-          شوێنەکان و ڕاپۆرتەکان لەم ئامێرەدا دەمێننەوە. گەڕان بۆ Photon،
-          خاڵەکانی ڕێگا بۆ OSRM یان Valhalla و ناوچەی پشکنین بۆ Overpass
-          دەنێردرێن. ناسینەوەی دەنگ لەوانەیە دەنگ بۆ خزمەتگوزاری وێبگەڕ بنێرێت.
-          کات خەمڵاندنە. زانیاری هاتوچۆی زیندوو نییە. سەرنج بدە بە نیشانەکانی
-          شەقام. ڕێگای بارهەڵگر بەپێی قەبارەی گشتییە. لە گەشتدا پەڕەکە کراوە
-          بهێڵەرەوە.
-        </details>
+        <div id="local" class="page" hidden>
+          <h3>نزیکترین شوێنەکان</h3>
+          <p>لە دەوری ناوەندی نەخشە، بە دووری هێڵی ڕاست</p>
+          <div id="near" class="grid"></div>
+          <p role="status" id="nearMsg"></p>
+          <div id="nearList"></div>
+        </div>
+        <div id="traffic" class="page" hidden>
+          <h3>دۆخی ڕێگا</h3>
+          <div class="row">
+            <button id="newReport" class="primary">+ ڕاپۆرتی نوێ</button
+            ><button id="refresh">نوێکردنەوە</button>
+          </div>
+          <label
+            ><input type="checkbox" id="live" /> ڕاپۆرتە گشتییەکان لەسەر
+            نەخشە</label
+          >
+          <small
+            >ڕاپۆرتی بەکارهێنەران پشتڕاست نەکراوەتەوە. تا ٢ کاتژمێر دەمێنێتەوە و
+            ڕێگاکەت خۆکارانە ناگۆڕێت.</small
+          >
+          <p id="feedMsg" role="status"></p>
+          <div id="feed"></div>
+          <h3>خێرایی و ئاگادارکردنەوە</h3>
+          <label
+            >سنووری خێرایی بە کم/کاتژمێر
+            <input type="number" min="0" max="160" id="limit" value="0"
+          /></label>
+          <small
+            >سنوورەکە خۆت دیاری دەکەیت. بە ٠ دوای پشکنینی ناوچە، سنووری
+            خەمڵێنراوی OSM بۆ ئۆتۆمبێل لە نزیکەی ١٫٢ کم بە ~ پیشان دەدرێت.
+            نیشانەی شەقام لەپێشترە.</small
+          >
+          <div class="row">
+            <button id="hazards">پشکنینی کامێرا، بەرزایی و خێرایی</button>
+          </div>
+        </div>
+        <div id="sound" class="page" hidden>
+          <h3>ڕێنمایی دەنگی</h3>
+          <label><input type="checkbox" id="voice" /> دەنگی ڕێنمایی</label>
+          <select class="wide" id="speaker" aria-label="دەنگی ئامێر"></select>
+          <label
+            >خێرایی خوێندنەوە
+            <input
+              id="rate"
+              type="range"
+              min="0.6"
+              max="1.6"
+              step="0.1"
+              value="1"
+          /></label>
+          <button id="testVoice" class="wide">تاقیکردنەوەی دەنگ</button>
+          <h3>دەنگی کوردی بە تۆماری خۆت</h3>
+          <small
+            >فەرمانەکە هەڵبژێرە، تۆماری بکە و بیگرەوە. تۆمارەکان تەنها لەم
+            ئامێرەدا دەمێننەوە.</small
+          >
+          <select class="wide" id="phrase"></select>
+          <div class="row">
+            <button id="record">تۆمارکردن</button
+            ><button id="play">گوێگرتن</button
+            ><button id="erase">سڕینەوە</button>
+          </div>
+          <p id="audioMsg" role="status"></p>
+        </div>
+        <div id="offline" class="page" hidden>
+          <h3>نەخشەی ناوچە</h3>
+          <p>
+            شەقامەکانی دەوری ناوەندی نەخشە تا ١٫٥ کم دابگرە. گەڕان بە ناو و
+            ڕێگای پیادە لە ناوچەی داگیراو بەبێ ئینتەرنێت کار دەکەن.
+          </p>
+          <button id="download" class="wide primary">
+            داگرتنی ئەم ناوچەیە
+          </button>
+          <p id="offlineMsg" role="status"></p>
+          <div id="packs"></div>
+          <label
+            ><input type="checkbox" id="localMode" /> بەکارهێنانی نەخشەی
+            داگیراو</label
+          >
+          <small
+            >ڕێگای پیادە تەنها خەمڵاندنە. هەموو بەربەست و گۆڕانکارییەکان لە
+            داتاکەدا نین.</small
+          >
+          <h3>ڕێگای پاشەکەوتکراو</h3>
+          <small
+            >بۆ بێ ئینتەرنێت هێڵ و هەنگاوەکانی یەک گەشت لەسەر ئامێرەکەت
+            هەڵدەگیرێن. لە دەرەوەی ناوچەی داگیراو دۆزینەوەی ڕێگای نوێ پێویستی بە
+            ئینتەرنێتە.</small
+          >
+          <div class="row">
+            <button id="storeTrip">هەڵگرتن</button
+            ><button id="openTrip">کردنەوە</button
+            ><button id="deleteTrip">سڕینەوە</button>
+          </div>
+        </div>
+        <div class="page" id="settings" hidden>
+          <h3>شاشە و گەشت</h3>
+          <label
+            ><input type="checkbox" id="access" /> نووسینی گەورە و لەرین</label
+          >
+          <label><input type="checkbox" id="dark" /> ڕەنگی شەو</label>
+          <label
+            ><input type="checkbox" id="follow" checked /> بەدواداچوونی
+            شوێنم</label
+          >
+
+          <button class="wide" id="install">دامەزراندنی ئەپ</button>
+          <button class="wide" id="full">شاشەی تەواو</button>
+          <details>
+            <summary>سەرچاوە و تایبەتمەندی</summary>
+            شوێنەکان و ڕاپۆرتە تایبەتەکان لەم ئامێرەدا دەمێننەوە. گەڕان بۆ
+            Photon، خاڵەکانی ڕێگا بۆ OSRM یان Valhalla و ناوچەی پشکنین بۆ
+            Overpass دەنێردرێن. ناسینەوەی دەنگ لەوانەیە دەنگ بۆ خزمەتگوزاری
+            وێبگەڕ بنێرێت. کات خەمڵاندنە. خێرایی هاتوچۆی زیندوو ناپێورێت. سەرنج
+            بدە بە نیشانەکانی شەقام. قەبارەی بارهەڵگر بپشکنە. لە گەشتدا پەڕەکە
+            کراوە بهێڵەرەوە.
+          </details>
+        </div>
       </section>
     </dialog>
     <dialog id="reports">
@@ -149,6 +313,10 @@
           >چاوەڕوانی بە خولەک
           <input type="number" id="delay" min="0" max="240" value="0" /></label
         ><button id="placeReport" class="primary">دیاریکردنی شوێن</button>
+        <small
+          >بۆ بڵاوکردنەوە، دوای دیاریکردنی شوێن بگەڕێوە بۆ ڕاپۆرت و
+          «بڵاوکردنەوە» دابگرە.</small
+        >
         <div id="items"></div>
       </section>
     </dialog>

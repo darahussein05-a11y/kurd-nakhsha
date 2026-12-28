@@ -102,6 +102,7 @@ function marker(p, name, color, group = map) {
 }
 function origin(p) {
   a = p;
+  positionText();
   am?.remove();
   am = marker(p, "١", "#225eca");
 }
@@ -122,12 +123,15 @@ function stop() {
   watch = null;
   wake?.release();
   wake = null;
-  window.speechSynthesis?.cancel();
+  silence();
+  $("drive").hidden = true;
+  positionText();
   miss = 0;
   $("watch").textContent = "دەستپێکردنی گەشت";
   $("end").hidden = true;
   $("guide").hidden = true;
   $("speed").textContent = "";
+  spoken = "";
   fold(false);
 }
 function reset() {
@@ -145,6 +149,7 @@ function reset() {
 function target(p) {
   reset();
   b = p;
+  positionText();
   bm?.remove();
   bm = marker(p, "٢", "#bc4504");
   say(a ? "ئێستا ڕێگا بدۆزەوە." : "شوێنی خۆت یان خاڵی دەستپێک دیاری بکە.");
@@ -189,7 +194,7 @@ function pick(p) {
     say(b ? "ئێستا ڕێگا بدۆزەوە." : "مەبەست دیاری بکە.");
   } else target(p);
 }
-map.on("click", (e) => pick(e.latlng));
+map.on("click", (e) => (measure ? measurePoint(e.latlng) : pick(e.latlng)));
 for (const n of ["start", "via"])
   $(n).onclick = () => {
     if (watch !== null) return say("سەرەتا گەشت بوەستێنە.");
@@ -203,6 +208,7 @@ $("clear").onclick = () => {
   am?.remove();
   bm?.remove();
   a = b = null;
+  positionText();
   stops = [];
   renderStops();
   $("q").value = "";
@@ -236,6 +242,7 @@ document.querySelector("form").onsubmit = async (e) => {
     show(direct);
     return;
   }
+  if ($("localMode").checked || !navigator.onLine) return localList(q, false);
   say("دەگەڕێم…");
   try {
     const center = map.getCenter(),
@@ -334,6 +341,7 @@ async function valhalla(pts, mode) {
   const opts = {
     locations: pts.map((p) => ({ lat: p.lat, lon: p.lng })),
     costing: mode,
+    costing_options: costing(mode),
     units: "kilometers",
     alternates: pts.length === 2 ? 2 : 0,
   };
@@ -383,7 +391,12 @@ async function valhalla(pts, mode) {
     });
 }
 async function requestRoutes(pts, mode) {
-  if (mode !== "auto") return valhalla(pts, mode);
+  if ($("localMode").checked) return offlineRoute(pts);
+  if (
+    mode !== "auto" ||
+    ["avoidFree", "avoidToll", "avoidFerry"].some((id) => $(id).checked)
+  )
+    return valhalla(pts, mode);
   try {
     const d = await json(
       "https://router.project-osrm.org/route/v1/driving/" +
@@ -501,6 +514,10 @@ function selectRoute(r) {
         minute: "2-digit",
       });
   $("watch").disabled = r.blocked && watch === null;
+  if (watch === null) {
+    $("panel").prepend($("trip"));
+    document.querySelector("main").scrollTop = 0;
+  }
   for (const s of r.steps) {
     let li = document.createElement("li");
     li.textContent = s.label;
@@ -534,6 +551,7 @@ async function route() {
     if (!valid.length) throw Error();
     routes = valid;
     rank();
+    if (watch !== null) announce("ڕێگای نوێ", "reroute" + rev);
   } catch {
     if (id === rev)
       say(
@@ -551,16 +569,7 @@ function announce(t, key) {
   if (key === spoken) return;
   spoken = key;
   if ($("access").checked) navigator.vibrate?.(150);
-  if ($("voice").checked && window.speechSynthesis) {
-    let u = new SpeechSynthesisUtterance(t);
-    u.lang = "ckb-IQ";
-    const voice = speechSynthesis
-      .getVoices()
-      .find((v) => /^(ckb|ku)(-|$)/i.test(v.lang));
-    if (voice) u.voice = voice;
-    speechSynthesis.cancel();
-    speechSynthesis.speak(u);
-  }
+  if ($("voice").checked) speak(t);
 }
 async function keep() {
   try {
@@ -602,13 +611,24 @@ function navigate(c) {
   }
   progress = hit.index;
   const pos = r.dist[progress] - a.distanceTo(r.path[progress]);
+  const remaining = Math.max(0, r.dist.at(-1) - pos);
+  $("stats").textContent =
+    distance(remaining) +
+    " • " +
+    Math.ceil((r.time * remaining) / Math.max(1, r.dist.at(-1)) / 60) +
+    " خولەک";
   const next = r.steps.find((s) => s.index > 0 && r.dist[s.index] > pos + 10);
   const estimated =
     profile() === "auto" && c.accuracy < 18 ? speedAt(a, r, progress) : 0;
   const limit = +$("limit").value || estimated;
   if (estimated && !+$("limit").value)
     $("speed").textContent += " • ~" + estimated;
-  if (speed !== null && limit > 0 && speed > limit) {
+  if (
+    speed !== null &&
+    limit > 0 &&
+    speed > limit &&
+    (!next || r.dist[next.index] - pos > 100)
+  ) {
     $("speed").style.color = "#ffbe95";
     announce("خێرایی لە سنووری دیاریکراو زیاترە", "speed");
     return;
@@ -646,7 +666,7 @@ function navigate(c) {
       " مەتر",
   );
 }
-function gps(run = false, track = false) {
+function gps(run = false, track = false, resume = false) {
   if (!navigator.geolocation) return say("شوێن بە دەستی دیاری بکە.");
   stop();
   rev++;
@@ -670,7 +690,18 @@ function gps(run = false, track = false) {
     if (!track) {
       if (!run) reset();
       origin(p);
-      if (run) route();
+      if (run)
+        route().then(() => {
+          if (
+            resume &&
+            token === loc &&
+            selected &&
+            !selected.blocked &&
+            !busy &&
+            $("msg").textContent.indexOf("نەکرا") < 0
+          )
+            gps(false, true);
+        });
       else {
         say("وردی شوێن نزیکەی " + Math.round(c.accuracy) + " مەترە.");
         show(a);
@@ -692,6 +723,8 @@ function gps(run = false, track = false) {
     watch = navigator.geolocation.watchPosition(ok, fail, opts);
     keep();
     fold(true);
+    $("drive").hidden = false;
+    $("stats").textContent = "چاوەڕێی GPS…";
     $("end").hidden = false;
   } else navigator.geolocation.getCurrentPosition(ok, fail, opts);
 }
@@ -730,7 +763,11 @@ for (const k of ["dark", "voice", "access", "follow", "limit"]) {
   apply();
   el.onchange = () => {
     apply();
-    if (k === "voice" && el.checked) {
+    if (
+      k === "voice" &&
+      el.checked &&
+      !phrases.some((p) => read("audio-" + p, null))
+    ) {
       if (
         !window.speechSynthesis ||
         !speechSynthesis.getVoices().some((v) => /^(ku|ckb)/.test(v.lang))
@@ -807,6 +844,7 @@ function listReports() {
       show(L.latLng(f));
     });
     button(el, "لینک", () => shareFlag(f));
+    if (f.name !== "بازگە") button(el, "بڵاوکردنەوە", () => publishFlag(f));
     button(el, "سڕینەوە", () => {
       reports.splice(i, 1);
       drawFlags();
@@ -962,6 +1000,719 @@ $("view3").onclick = async () => {
     say("دیمەنی 3D لەم وێبگەڕە بەردەست نییە.");
   }
 };
+("use strict");
+const sheet = $("sheet"),
+  closeSheet = () => sheet.close();
+function tab(id) {
+  for (const el of sheet.querySelectorAll(".page")) el.hidden = el.id !== id;
+  for (const el of $("tabs").children) {
+    el.classList.toggle("active", el.dataset.id === id);
+    el.setAttribute("aria-pressed", el.dataset.id === id);
+  }
+  sheet.scrollTop = 0;
+  if (id !== "sound" && window.recReady) finishRec();
+  if (id === "traffic") refresh();
+  if (id === "sound") voices();
+}
+for (const el of $("tabs").children) el.onclick = () => tab(el.dataset.id);
+tab("travel");
+sheet.addEventListener("click", (e) => {
+  if (e.target === sheet && e.clientX < sheet.getBoundingClientRect().left)
+    closeSheet();
+});
+$("tools").onclick = () => {
+  listPlaces();
+  shortcuts();
+  modes();
+  sheet.showModal();
+  tab("travel");
+};
+function modes() {
+  $("modes").replaceChildren();
+  for (const o of $("profile").options)
+    button($("modes"), o.text, () => {
+      if ($("localMode").checked)
+        return alert("لە ئۆفلاین تەنها پیادە بەردەستە.");
+      if (watch !== null) return alert("سەرەتا گەشت بوەستێنە.");
+      $("profile").value = o.value;
+      reset();
+      modes();
+    }).classList.toggle("active", o.selected);
+}
+function positionText() {
+  $("itinerary").hidden = !b;
+  $("reverse").disabled = !a || watch !== null;
+  if (b) $("coords").textContent = b.lat.toFixed(4) + ", " + b.lng.toFixed(4);
+}
+$("reverse").onclick = () => {
+  if (!a || !b || watch !== null) return;
+  const x = a;
+  origin(b);
+  target(x);
+  stops.reverse();
+  renderStops();
+  route();
+};
+$("quickGPS").onclick = () => {
+  closeSheet();
+  gps();
+};
+$("rescue").onclick = $("quickLost").onclick = () => {
+  closeSheet();
+  if (!b) {
+    fold(false);
+    say("سەرەتا مەبەست دیاری بکە.");
+    return;
+  }
+  gps(true, false, watch !== null);
+};
+$("plan").onclick = () => {
+  closeSheet();
+  fold(false);
+  $("go").click();
+};
+$("newReport").onclick = () => {
+  closeSheet();
+  $("report").click();
+};
+for (const key of [
+  "avoidToll",
+  "avoidFree",
+  "avoidFerry",
+  "height",
+  "weight",
+  "width",
+  "rate",
+  "live",
+]) {
+  const el = $(key),
+    attr = el.type === "checkbox" ? "checked" : "value";
+  el[attr] = read(key, el[attr]);
+  el.onchange = () => {
+    if (el.type === "number")
+      el.value = Math.max(+el.min, Math.min(+el.max, +el.value));
+    write(key, el[attr]);
+    if (key === "live") refresh();
+  };
+}
+function costing(mode) {
+  const prefs = {
+    use_tolls: $("avoidToll").checked ? 0 : 0.5,
+    use_highways: $("avoidFree").checked ? 0 : 0.5,
+    use_ferry: $("avoidFerry").checked ? 0 : 0.5,
+  };
+  if (mode === "truck")
+    for (const key of ["height", "weight", "width"]) prefs[key] = +$(key).value;
+  return ["auto", "truck"].includes(mode) ? { [mode]: prefs } : {};
+}
+function shortcuts() {
+  $("shortcuts").replaceChildren();
+  for (const key of ["ماڵ", "کار", "شوێنی پارک"]) {
+    const el = row("shortcuts"),
+      p = read(key, null);
+    button(el, key + (p ? " ✓" : ""), () => {
+      if (!p) return alert("سەرەتا مەبەست دیاری بکە و + دابگرە.");
+      if (watch !== null) return alert("گەشت بوەستێنە.");
+      closeSheet();
+      target(L.latLng(p));
+      show(b);
+    });
+    button(el, "+", () => {
+      if (!b) return alert("مەبەست دیاری بکە.");
+      if (!p || confirm("شوێنی هەڵگیراو بگۆڕدرێت؟")) {
+        write(key, b);
+        shortcuts();
+      }
+    });
+    if (p)
+      button(el, "×", () => {
+        write(key, null);
+        shortcuts();
+      });
+  }
+}
+let measure = null;
+const ruler = L.polyline([], {
+  color: "#b93768",
+  dashArray: "6 7",
+  weight: 5,
+  interactive: false,
+}).addTo(map);
+function measurePoint(p) {
+  if (p) measure.push(p);
+  ruler.setLatLngs(measure);
+  $("length").textContent = distance(
+    measure.reduce((d, x, i) => (i ? d + x.distanceTo(measure[i - 1]) : 0), 0),
+  );
+}
+$("ruler").onclick = () => {
+  closeSheet();
+  measure = [];
+  measurePoint();
+  $("measure").hidden = false;
+  fold(true);
+  say("دوو خاڵ یان زیاتر لەسەر نەخشە هەڵبژێرە.");
+};
+$("undo").onclick = () => {
+  measure.pop();
+  measurePoint();
+};
+$("finish").onclick = () => {
+  ruler.setLatLngs([]);
+  measure = null;
+  $("measure").hidden = true;
+  fold(watch !== null);
+  say("پێوانە تەواو بوو.");
+};
+$("export").onclick = () => {
+  if (!selected) return alert("سەرەتا ڕێگا بدۆزەوە.");
+  const data =
+    '<?xml version="1.0" encoding="UTF-8"?><gpx version="1.1" creator="Rey Min" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>ڕێی من</name><trkseg>' +
+    selected.path
+      .map((p) => '<trkpt lat="' + p.lat + '" lon="' + p.lng + '"/>')
+      .join("") +
+    "</trkseg></trk></gpx>";
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(
+    new Blob([data], { type: "application/gpx+xml" }),
+  );
+  link.download = "Rey-Min.gpx";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 5000);
+};
+let promptApp;
+window.addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  promptApp = e;
+});
+$("install").onclick = async () => {
+  if (promptApp) {
+    await promptApp.prompt();
+    promptApp = null;
+  } else alert("لە مێنیوی وێبگەڕ Install app یان Add to Home Screen هەڵبژێرە.");
+};
+$("full").onclick = async () => {
+  try {
+    closeSheet();
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else await document.documentElement.requestFullscreen();
+  } catch {
+    say("شاشەی تەواو بەردەست نییە.");
+  }
+};
+let publicData = [],
+  refreshId = 0;
+const crowd = L.layerGroup().addTo(map);
+async function refresh() {
+  const token = ++refreshId;
+  crowd.clearLayers();
+  $("feed").replaceChildren();
+  if (!$("live").checked) {
+    $("feedMsg").textContent = "بۆ بینینی ڕاپۆرتەکان هەڵبژاردنەکە چالاک بکە.";
+    return;
+  }
+  try {
+    const d = await json("/api/road");
+    if (token !== refreshId) return;
+    const center = a || map.getCenter();
+    publicData = d.rows
+      .map((r) => ({
+        ...r,
+        name: $("kind").options[r.type].value,
+        d: center.distanceTo(L.latLng(r)),
+      }))
+      .sort((a, b) => a.d - b.d);
+    $("feedMsg").textContent =
+      publicData.length + " ڕاپۆرت • " + new Date().toLocaleTimeString();
+    for (const f of publicData) {
+      const label =
+        f.name +
+        " • " +
+        Math.max(0, Math.floor((Date.now() - f.time) / 60000)) +
+        " خولەک لەمەوبەر • " +
+        distance(f.d) +
+        (f.delay ? " • چاوەڕوانی " + f.delay + " خولەک" : "");
+      L.circleMarker(f, {
+        radius: 9,
+        fillColor: "#ed8719",
+        fillOpacity: 1,
+        color: "#fff",
+        weight: 2,
+      })
+        .bindTooltip(label)
+        .addTo(crowd);
+      button($("feed"), label, () => {
+        closeSheet();
+        show(L.latLng(f));
+      });
+    }
+  } catch {
+    $("feedMsg").textContent = "ڕاپۆرتی گشتی ئێستا بەردەست نییە.";
+  }
+}
+$("refresh").onclick = refresh;
+setInterval(() => {
+  if (!document.hidden && $("live").checked && navigator.onLine) refresh();
+}, 90000);
+if ($("live").checked) refresh();
+async function publishFlag(f) {
+  const type = Array.from($("kind").options).findIndex(
+    (o) => o.value === f.name,
+  );
+  if (
+    type < 0 ||
+    type > 4 ||
+    !confirm(
+      "جۆر، کاتی چاوەڕوانی و شوێنی نزیکەیی ئەم ڕاپۆرتە بۆ هەمووان تا دوو کاتژمێر بڵاو بکرێتەوە؟",
+    )
+  )
+    return;
+  try {
+    const r = await fetch("/api/road", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        lat: f.lat,
+        lng: f.lng,
+        type,
+        delay: Math.round(f.delay),
+      }),
+    });
+    if (!r.ok)
+      return alert(
+        r.status === 429
+          ? "یەک خولەک چاوەڕێ بکە."
+          : "بڵاو نەکرایەوە. تەنها لە ناوچەی عێراق بەردەستە.",
+      );
+    $("live").checked = true;
+    $("live").onchange();
+    alert("ڕاپۆرتەکە بڵاوکرایەوە.");
+  } catch {
+    alert("پەیوەندی سەرکەوتوو نەبوو.");
+  }
+}
+const categories = {
+  بەنزینخانە: "fuel",
+  دەرمانخانە: "pharmacy",
+  نەخۆشخانە: "hospital",
+  چێشتخانە: "restaurant",
+  پارکینگ: "parking",
+  بانک: "bank",
+  کافێ: "cafe",
+  بانکۆمات: "atm",
+};
+const overpass = (query) =>
+  json(
+    "https://overpass-api.de/api/interpreter?data=" +
+      encodeURIComponent("[out:json][timeout:15];" + query),
+  );
+let nearAt = 0;
+for (const [label, kind] of Object.entries(categories))
+  button($("near"), label, async () => {
+    const c = map.getCenter(),
+      msg = $("nearMsg");
+    $("nearList").replaceChildren();
+    if (!navigator.onLine || $("localMode").checked)
+      return localList(kind, true);
+    if (Date.now() - nearAt < 4000) {
+      msg.textContent = "چەند چرکەیەک چاوەڕێ بکە.";
+      return;
+    }
+    nearAt = Date.now();
+    msg.textContent = "دەگەڕێم…";
+    try {
+      const d = await overpass(
+        "nwr[amenity=" +
+          kind +
+          "](around:3500," +
+          c.lat.toFixed(4) +
+          "," +
+          c.lng.toFixed(4) +
+          ");out center 100;",
+      );
+      const list = d.elements
+        .map((f) => {
+          const z = f.center || f,
+            p = L.latLng(z.lat, z.lon);
+          return {
+            p,
+            name: f.tags["name:ckb"] || f.tags.name || label,
+            d: c.distanceTo(p),
+          };
+        })
+        .sort((a, b) => a.d - b.d)
+        .slice(0, 12);
+      msg.textContent = list.length
+        ? "تا ٣٫٥ کم • " + label
+        : "هیچ شوێنێک نەدۆزرایەوە.";
+      for (const f of list) result(f.name + " • " + distance(f.d), f.p, true);
+    } catch {
+      msg.textContent = "گەڕان بەردەست نییە. دواتر هەوڵ بدەوە.";
+    }
+  });
+function result(name, p, near) {
+  button($(near ? "nearList" : "results"), name, () => {
+    closeSheet();
+    pick(p);
+    show(p);
+    $("results").replaceChildren();
+  });
+}
+const phrases = [
+  "بۆ ڕاست",
+  "بۆ چەپ",
+  "ڕاستەوخۆ",
+  "بگەڕێوە",
+  "بازنە",
+  "نزیکی مەبەستیت",
+  "خێرایی لە سنووری دیاریکراو زیاترە",
+  "کامێرا",
+  "بەرزایی",
+  "هێواشکەرەوە",
+  "ڕێگای نوێ",
+  "ڕووداو",
+  "قەرەباڵغی",
+];
+for (const s of phrases) $("phrase").add(new Option(s, s));
+let rec, clip, timer;
+function voices() {
+  const select = $("speaker");
+  select.replaceChildren(new Option("خۆکار • دەنگی کوردی ئەگەر هەبێت", ""));
+  for (const v of window.speechSynthesis?.getVoices() || [])
+    select.add(new Option(v.name + " • " + v.lang, v.voiceURI));
+  select.value = read("speaker", "");
+}
+$("speaker").onchange = () => write("speaker", $("speaker").value);
+window.speechSynthesis?.addEventListener("voiceschanged", voices);
+voices();
+function silence() {
+  clip?.pause();
+  window.speechSynthesis?.cancel();
+}
+function speak(t) {
+  silence();
+  const k = phrases.find((k) => t.includes(k) && read("audio-" + k, null));
+  if (k) {
+    clip = new Audio(read("audio-" + k, ""));
+    clip.play().catch(() => say("دەنگ نەکرایەوە."));
+    return;
+  }
+  if (!window.speechSynthesis) return say("پێویستت بە تۆمارکردنی دەنگە.");
+  const u = new SpeechSynthesisUtterance(t),
+    list = speechSynthesis.getVoices(),
+    v =
+      list.find((x) => x.voiceURI === $("speaker").value) ||
+      list.find((x) => /^(ckb|ku)(-|$)/i.test(x.lang));
+  if (v) u.voice = v;
+  u.lang = v?.lang || "ckb-IQ";
+  u.rate = +$("rate").value;
+  speechSynthesis.speak(u);
+}
+$("testVoice").onclick = () => speak("دوای سەد مەتر بۆ ڕاست");
+function phraseState() {
+  $("audioMsg").textContent = read("audio-" + $("phrase").value, null)
+    ? "تۆمار هەیە."
+    : "هێشتا تۆمار نەکراوە.";
+}
+$("phrase").onchange = phraseState;
+phraseState();
+$("play").onclick = () => speak($("phrase").value);
+$("erase").onclick = () => {
+  localStorage.removeItem("rey-audio-" + $("phrase").value);
+  phraseState();
+};
+function finishRec() {
+  if (rec?.state === "recording") rec.stop();
+  rec?.stream.getTracks().forEach((t) => t.stop());
+  clearTimeout(timer);
+  $("record").textContent = "تۆمارکردن";
+  $("phrase").disabled = false;
+}
+window.recReady = true;
+sheet.addEventListener("close", finishRec);
+$("record").onclick = async () => {
+  if (rec?.state === "recording") return finishRec();
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    if (!sheet.open || $("sound").hidden || rec?.state === "recording") {
+      stream.getTracks().forEach((t) => t.stop());
+      return;
+    }
+    const name = $("phrase").value;
+    rec = new MediaRecorder(stream);
+    rec.ondataavailable = (e) => {
+      if (!e.data.size) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        write("audio-" + name, reader.result);
+        phraseState();
+      };
+      reader.readAsDataURL(e.data);
+    };
+    rec.start();
+    $("phrase").disabled = true;
+    $("record").textContent = "وەستان";
+    $("audioMsg").textContent = "تۆمار دەکرێت • تا ٥ چرکە";
+    timer = setTimeout(finishRec, 5000);
+  } catch {
+    stream?.getTracks().forEach((t) => t.stop());
+    $("audioMsg").textContent = "مۆڵەتی مایکرۆفۆن یان تۆمارکردن بەردەست نییە.";
+  }
+};
+const offlineRenderer = L.canvas({ padding: 0.5, pane: "tilePane" });
+const vector = L.layerGroup().addTo(map);
+let packs = [],
+  graph = new Map();
+function db() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open("rey-offline", 1);
+    req.onupgradeneeded = () =>
+      req.result.createObjectStore("areas", { keyPath: "id" });
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+async function areaStore(method, arg) {
+  const conn = await db();
+  return new Promise((resolve, reject) => {
+    const tx = conn.transaction(
+        "areas",
+        method === "getAll" ? "readonly" : "readwrite",
+      ),
+      s = tx.objectStore("areas"),
+      r = arg === undefined ? s[method]() : s[method](arg);
+    tx.oncomplete = () => {
+      resolve(r.result);
+      conn.close();
+    };
+    tx.onabort = () => reject(tx.error);
+  });
+}
+async function loadAreas() {
+  packs = await areaStore("getAll");
+  $("packs").replaceChildren();
+  for (const pack of packs) {
+    const el = row("packs");
+    button(el, pack.name, () => {
+      closeSheet();
+      $("localMode").checked = true;
+      localChange();
+      show(L.latLng(pack.center), 15);
+    });
+    button(el, "سڕینەوە", async () => {
+      await areaStore("delete", pack.id);
+      await loadAreas();
+    });
+  }
+  if (!packs.length) $("localMode").checked = false;
+  $("offlineMsg").textContent =
+    packs.length + " ناوچە هەڵگیراوە • © OpenStreetMap";
+  if (!navigator.onLine && packs.length) $("localMode").checked = true;
+  localChange();
+}
+function localChange() {
+  vector.clearLayers();
+  graph.clear();
+  const enabled = $("localMode").checked;
+  if (enabled && !packs.length) {
+    $("localMode").checked = false;
+    $("offlineMsg").textContent = "سەرەتا ناوچەیەک دابگرە.";
+    return;
+  }
+  if (enabled) {
+    streets.remove();
+    sat.remove();
+    $("sat").disabled = true;
+    map.attributionControl.addAttribution(
+      "© OpenStreetMap contributors · ODbL",
+    );
+    const renderer = L.canvas({ padding: 0.5, pane: "tilePane" });
+    for (const pack of packs)
+      for (const way of pack.ways) {
+        const path = way.nodes.map(([id, x, y]) => {
+          if (!graph.has(id))
+            graph.set(id, { p: L.latLng(x, y), edges: new Map() });
+          return graph.get(id);
+        });
+        for (let i = 1; i < path.length; i++) {
+          const u = path[i - 1],
+            v = path[i];
+          u.edges.set(v, way.name);
+          v.edges.set(u, way.name);
+        }
+        const layer = L.polyline(
+          path.map((n) => n.p),
+          { renderer, color: "#78938d", weight: 2, interactive: false },
+        ).addTo(vector);
+        layer.bringToBack();
+      }
+    $("profile").value = "pedestrian";
+    $("profile").disabled = true;
+    reset();
+    say("ئۆفلاین • تەنها پیادە لە ناوچەی داگیراو");
+  } else {
+    $("profile").disabled = false;
+    $("sat").disabled = false;
+    if (!map.hasLayer(sat) && !map.hasLayer(streets)) streets.addTo(map);
+  }
+}
+$("localMode").onchange = localChange;
+loadAreas().catch(
+  () =>
+    ($("offlineMsg").textContent = "هەڵگرتنی ناوچە لەم وێبگەڕە بەردەست نییە."),
+);
+window.addEventListener("offline", () => {
+  if (packs.length && watch === null) {
+    $("localMode").checked = true;
+    localChange();
+  }
+});
+$("download").onclick = async () => {
+  if (packs.length >= 8) return alert("سەرەتا ناوچەیەکی کۆن بسڕەوە.");
+  if (watch !== null) return alert("سەرەتا گەشت بوەستێنە.");
+  const center = map.getCenter(),
+    name = prompt(
+      "ناوی ناوچە",
+      center.lat.toFixed(3) + ", " + center.lng.toFixed(3),
+    );
+  if (!name) return;
+  $("download").disabled = true;
+  $("offlineMsg").textContent = "داگرتنی شەقامەکانی OSM…";
+  try {
+    const area =
+      "(around:1500," +
+      center.lat.toFixed(5) +
+      "," +
+      center.lng.toFixed(5) +
+      ")";
+    const data = await overpass(
+      '(way[highway~"^(footway|pedestrian|residential|living_street|unclassified|steps|tertiary|secondary|primary|path|service)$"][access!~"^(private|no)$"][foot!~"^(private|no)$"]' +
+        area +
+        ";node[amenity]" +
+        area +
+        ";);out body geom;",
+    );
+    if (data.remark) throw Error();
+    const ways = [],
+      pois = [];
+    for (const f of data.elements) {
+      const name = f.tags?.["name:ckb"] || f.tags?.name || "";
+      if (
+        f.type === "way" &&
+        f.geometry?.length > 1 &&
+        f.geometry.every(Boolean)
+      ) {
+        const nodes = f.geometry.map((pt, i) => [f.nodes[i], pt.lat, pt.lon]);
+        ways.push({ name, nodes });
+        if (name) {
+          const [, lat, lng] = nodes[Math.floor(nodes.length / 2)];
+          pois.push({ lat, lng, name });
+        }
+      } else if (f.type === "node")
+        pois.push({
+          lat: f.lat,
+          lng: f.lon,
+          name: name || f.tags.amenity,
+          kind: f.tags.amenity,
+        });
+    }
+    if (!ways.length) throw Error();
+    await areaStore("put", { id: Date.now(), name, ways, pois, center });
+    await loadAreas();
+  } catch {
+    $("offlineMsg").textContent =
+      "داگرتن سەرکەوتوو نەبوو. ناوچەکە یان پەیوەندی بپشکنە.";
+  } finally {
+    $("download").disabled = false;
+  }
+};
+function localList(q, near) {
+  const center = map.getCenter(),
+    list = packs
+      .flatMap((p) => p.pois)
+      .filter((f) =>
+        near ? f.kind === q : f.name.toLowerCase().includes(q.toLowerCase()),
+      )
+      .map((f) => ({ ...f, d: center.distanceTo(L.latLng(f)) }))
+      .sort((a, b) => a.d - b.d)
+      .slice(0, 15);
+  for (const f of list)
+    result(f.name + " • " + distance(f.d), L.latLng(f), near);
+  $(near ? "nearMsg" : "msg").textContent =
+    list.length + " ئەنجامی ناوچەی داگیراو";
+}
+function offlineRoute(pts) {
+  const anchors = pts.map((p) => {
+    let best = 120,
+      node;
+    for (const n of graph.values()) {
+      const d = n.p.distanceTo(p);
+      if (d < best) {
+        node = n;
+        best = d;
+      }
+    }
+    if (!node) throw Error();
+    return node;
+  });
+  const chain = [anchors[0]],
+    steps = [];
+  let length = 0;
+  for (let i = 1; i < anchors.length; i++) {
+    const start = anchors[i - 1],
+      goal = anchors[i],
+      prev = new Map(),
+      cost = new Map([[start, 0]]),
+      queue = new Set([start]);
+    while (queue.size) {
+      let u,
+        low = Infinity;
+      for (const n of queue) {
+        const score = cost.get(n) + n.p.distanceTo(goal.p);
+        if (score < low) {
+          u = n;
+          low = score;
+        }
+      }
+      if (u === goal) break;
+      queue.delete(u);
+      for (const v of u.edges.keys()) {
+        const d = cost.get(u) + u.p.distanceTo(v.p);
+        if (d < (cost.get(v) ?? Infinity)) {
+          prev.set(v, u);
+          cost.set(v, d);
+          queue.add(v);
+        }
+      }
+    }
+    if (!cost.has(goal)) throw Error();
+    const part = [];
+    for (let u = goal; u !== start; u = prev.get(u)) part.push(u);
+    chain.push(...part.reverse());
+    length += cost.get(goal);
+  }
+  const path = chain.map((n) => n.p);
+  for (let i = 1; i < path.length - 1; i++) {
+    const a = map.project(path[i - 1], 17),
+      b = map.project(path[i], 17),
+      c = map.project(path[i + 1], 17);
+    const angle =
+        Math.atan2(c.y - b.y, c.x - b.x) - Math.atan2(b.y - a.y, b.x - a.x),
+      delta = Math.atan2(Math.sin(angle), Math.cos(angle));
+    if (Math.abs(delta) > 0.62)
+      steps.push({
+        index: i,
+        label:
+          (delta > 0 ? "بۆ ڕاست" : "بۆ چەپ") +
+          " " +
+          chain[i].edges.get(chain[i + 1]),
+      });
+  }
+  steps.push({ index: path.length - 1, label: "گەیشتن" });
+  return [{ path, steps, distance: length, duration: length / 1.2 }];
+}
+
 const shared = parsePoint(new URLSearchParams(location.search).get("at") || "");
 if (shared) {
   target(shared);

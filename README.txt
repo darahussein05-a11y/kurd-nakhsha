@@ -1,8 +1,6 @@
-ڕێی من • ٢
-بۆ پیشاندانی خاڵەکانی OSM مێنیو بکەرەوە و پشکنینی ناوچە هەڵبژێرە. زانیارییەکان تەواو نین.
-بۆ گەشت، مەبەست دیاری بکە و دوای دۆزینەوەی ڕێگا، دەستپێکردنی گەشت هەڵبژێرە.
-پاشەکەوتکردنی گەشت بۆ هێڵ و هەنگاوەکانە. بۆ نەخشە، گەڕان و گۆڕینی ڕێگا ئینتەرنێت پێویستە.
-ڕاپۆرتەکان لە ئامێرەکەت هەڵدەگیرێن و بە لینک هاوبەش دەکرێن. پشکنینی دەنگ و شوێن بە ئامێر و وێبگەڕەکەت بەستراوەتەوە.
-Build with npm run build. Serve dist over HTTPS.
-Public demo endpoints have usage limits. Provision dedicated services before scaling.
-Leaflet 1.9.4 (vendor/LICENSE.txt), OpenStreetMap contributors, Photon, OSRM, Valhalla, Overpass, NASA GIBS Landsat archive, OpenFreeMap, MapLibre GL JS.
+ڕێی من • V3
+مێنیوی ڕاست شەش بەشی هەیە. لە بەشی گەشت، مەبەستەکان هەڵبگرە و هەڵبژاردنەکانی ڕێگا بگۆڕە.
+ڕاپۆرت لە بنەڕەتدا تایبەتە. تەنها بە دوگمەی بڵاوکردنەوە شوێنی نزیکەیی و کاتی چاوەڕوانی و جۆری ڕاپۆرت بە گشتی دەردەکەون. زانیارییەکان پشتڕاست نەکراونەتەوە و لەوانەیە پێش دوو کاتژمێر لاببرێن.
+ئۆفلاین بۆ ڕێگای پیادە لە ناوچەی داگیراوە. داتای شەقام هەموو بەربەستەکان ناگرێتەوە. بۆ گەشت پەڕەکە کراوە بهێڵەرەوە. نیشانەکانی سەر شەقام لەپێشترن.
+Build with npm ci && npm run build. Serve dist on HTTPS with Vercel API functions. Public notices use regional, best-effort Vercel runtime cache. Audio clips and downloaded areas stay in the browser.
+Map data © OpenStreetMap contributors (ODbL). Leaflet 1.9.4 (vendor/LICENSE.txt), Photon, OSRM, Valhalla, Overpass, NASA GIBS Landsat, OpenFreeMap, MapLibre GL JS. Public demo endpoints are rate limited.
