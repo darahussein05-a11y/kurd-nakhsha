@@ -1,9 +1,13 @@
 // Only cache first-party program assets. Never store map tiles or searches here.
-const key = "rey-min-shell-v4.0";
+const key = "rey-min-shell-v5.0";
 const assets = [
   "/",
   "/index.html",
   "/app.js",
+  "/driver.js",
+  "/family.js",
+  "/iraq.js",
+  "/languages.js",
   "/style.css",
   "/pin.svg",
   "/icon192.png",

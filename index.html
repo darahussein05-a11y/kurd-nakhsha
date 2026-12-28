@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="theme-color" content="#083d42" />
-    <title>ڕێی من • V4</title>
+    <title>ڕێی من • V5</title>
     <link rel="stylesheet" href="vendor/leaflet.css" />
     <link rel="manifest" href="manifest.webmanifest" />
     <link rel="apple-touch-icon" href="icon192.png" />
@@ -15,6 +15,19 @@
   <body>
     <div id="map" aria-label="نەخشە"></div>
     <div id="gl" aria-label="نەخشەی سێ ڕەهەندی" hidden></div>
+    <div id="dashboard" hidden>
+      <div><b id="driveSpeed">–</b><br /><small>km/h</small></div>
+      <div id="roadLimit" hidden></div>
+      <div id="turnArrow">↑</div>
+      <div class="roadText">
+        <small id="roadNow"></small><strong id="roadNext"></strong
+        ><span id="eta"></span>
+      </div>
+      <div class="audioActions">
+        <button id="repeat" aria-label="دووبارەکردنەوەی دەنگ">◖))</button
+        ><button id="orient" aria-label="ئاراستەی گەشت">▲</button>
+      </div>
+    </div>
     <main>
       <header>
         <button id="tools" aria-label="مێنیوی سەرەکی" aria-controls="sheet">
@@ -30,6 +43,7 @@
         <button id="rescue">ڕێگام ون کردووە</button>
       </div>
       <div id="guide" role="status" hidden></div>
+      <button id="suggestion" hidden></button>
       <section id="panel" hidden>
         <form>
           <input
@@ -69,6 +83,8 @@
         <div id="trip" hidden>
           <div id="choices"></div>
           <b id="summary"></b>
+          <div id="fuel"></div>
+          <small id="savings"></small>
           <div class="row">
             <button id="watch" class="primary">دەستپێکردنی گەشت</button
             ><button id="lost">ڕێگام ون کردووە</button>
@@ -79,6 +95,7 @@
           </details>
         </div>
       </section>
+      <button class="wide" id="stopShare" hidden>وەستاندنی هاوبەشکردن</button>
       <div id="msg" role="status">مەبەست لەسەر نەخشە دیاری بکە یان بگەڕێ.</div>
     </main>
     <div id="measure" hidden>
@@ -108,7 +125,7 @@
     <dialog id="sheet" aria-label="مێنیوی ڕێی من">
       <header>
         <img src="pin.svg" width="36" alt="" /><strong>ڕێی من</strong
-        ><span class="tag">V4</span
+        ><span class="tag">V5</span
         ><button class="close" aria-label="داخستن">✕</button>
       </header>
       <section>
@@ -127,6 +144,23 @@
         <div id="travel" class="page">
           <h3>شوێنەکانی من</h3>
           <div id="shortcuts"></div>
+          <small id="parkingInfo"></small>
+          <div id="visits"></div>
+          <details>
+            <summary>هاوبەشکردنی زیندوو</summary>
+            <small
+              >هەر کەسێک لینکەکەی هەبێت شوێنت دەبینێت. ئەپەکە کراوە
+              بهێڵەرەوە.</small
+            >
+            <select id="minutes">
+              <option value="15">15 min</option>
+              <option value="30">30 min</option>
+              <option value="60">60 min</option>
+            </select>
+            <button id="startShare">دروستکردنی لینک</button>
+            <input class="wide" id="shareURL" readonly hidden />
+            <p role="status" id="shareStatus"></p>
+          </details>
           <small>مەبەست لە نەخشە دیاری بکە، پاشان بە دوگمەی + هەڵیبگرە.</small>
           <div class="row">
             <button id="save">☆ پاشەکەوت</button
@@ -257,6 +291,20 @@
           <p id="audioMsg" role="status"></p>
         </div>
         <div id="offline" class="page" hidden>
+          <h3>عێراق • ئۆفلاین</h3>
+          <small
+            >OpenStreetMap © contributors · Geofabrik · 27/12/2026 ·
+            <a href="https://www.openstreetmap.org/copyright">ODbL</a></small
+          >
+          <p>
+            فایلی Iraq-V5.reymap هەڵبژێرە. شەقام و شارەکانی عێراق، گەڕان و ڕێگای
+            پیادە تا ٥ کم. بۆ ئۆتۆمبێل ئینتەرنێت پێویستە.
+          </p>
+          <input id="iqFile" class="wide" type="file" accept=".reymap" />
+          <p id="iqInfo"></p>
+          <button class="primary wide" id="iqToggle" disabled>
+            نەخشەی عێراق بکەرەوە</button
+          ><button id="iqDelete">سڕینەوە</button>
           <h3>نەخشەی ناوچە</h3>
           <p>
             شەقامەکانی دەوری ناوەندی نەخشە تا ١٫٥ کم دابگرە. گەڕان بە ناو و
@@ -288,7 +336,47 @@
           </div>
         </div>
         <div class="page" id="settings" hidden>
+          <select id="lang" class="wide">
+            <option value="ckb">کوردی</option>
+            <option value="ar">العربية</option>
+            <option value="en">English</option>
+          </select>
           <h3>شاشە و گەشت</h3>
+          <label
+            ><input type="checkbox" id="car" checked /> ئۆتۆمبێلی سێ
+            ڕەهەندی</label
+          >
+          <label
+            ><input type="checkbox" id="rotate" checked /> سووڕانەوە لە
+            3D</label
+          >
+          <label
+            ><input type="checkbox" id="autoZoom" checked /> زوومی خۆکار</label
+          >
+          <label
+            ><input type="checkbox" id="autoNight" /> شەوی خۆکار 18–06</label
+          >
+          <label
+            ><input type="checkbox" id="accessible" /> ڕێنمایی بۆ
+            نابینایان</label
+          >
+          <label><input type="checkbox" id="park" /> هەڵگرتنی شوێنی پارک</label>
+          <label><input type="checkbox" id="history" /> شوێنە دووبارەکان</label>
+          <h3>خەرجی بەنزین</h3>
+          <label
+            >L / 100 km
+            <input
+              type="number"
+              id="consumption"
+              min="0"
+              max="100"
+              value="0"
+              step="0.1"
+          /></label>
+          <label
+            >IQD / L
+            <input type="number" id="price" min="0" max="5000" value="0"
+          /></label>
           <label
             ><input type="checkbox" id="access" /> نووسینی گەورە و لەرین</label
           >
@@ -328,6 +416,8 @@
           <option>بەرزایی</option>
           <option>کامێرا</option>
           <option>بازگە</option>
+          <option>چاڵ</option>
+          <option>مەترسی</option>
         </select>
         <label
           >چاوەڕوانی بە خولەک
@@ -343,5 +433,9 @@
 
     <script src="vendor/leaflet.js"></script>
     <script src="app.js"></script>
+    <script src="driver.js"></script>
+    <script src="family.js"></script>
+    <script src="iraq.js"></script>
+    <script src="languages.js"></script>
   </body>
 </html>

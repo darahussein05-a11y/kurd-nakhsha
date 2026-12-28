@@ -126,8 +126,16 @@ function choose(t) {
 }
 function stop() {
   loc++;
-  if (watch !== null) navigator.geolocation.clearWatch(watch);
+  if (watch !== null) {
+    saveParking();
+    navigator.geolocation.clearWatch(watch);
+  }
   watch = null;
+  $("dashboard").hidden = true;
+  if (typeof renderVehicle === "function") {
+    renderVehicle();
+    driveMinutes = 0;
+  }
   wake?.release();
   wake = null;
   silence();
@@ -149,6 +157,7 @@ function reset() {
   busy = false;
   overlays.clearLayers();
   line = selected = null;
+  $("suggestion").hidden = true;
   routes = [];
   $("trip").hidden = true;
   compact();
@@ -263,6 +272,8 @@ document.querySelector("form").onsubmit = async (e) => {
     show(direct);
     return;
   }
+  if (voiceAction(q)) return;
+  if (iqActive) return iqFind(q, false);
   if ($("localMode").checked || !navigator.onLine) return localList(q, false);
   say("دەگەڕێم…");
   try {
@@ -303,9 +314,15 @@ document.querySelector("form").onsubmit = async (e) => {
 };
 $("mic").onclick = () => {
   try {
+    if (navigator.userAgent.includes("ReyMinAndroid")) {
+      location.href =
+        "reymin://voice/" +
+        ({ ar: "ar-IQ", en: "en-US" }[read("v5-lang", "ckb")] || "ckb-IQ");
+      return;
+    }
     const R = window.SpeechRecognition || window.webkitSpeechRecognition,
       r = new R();
-    r.lang = "ckb-IQ";
+    r.lang = { ar: "ar-IQ", en: "en-US" }[read("v5-lang", "ckb")] || "ckb-IQ";
     r.onresult = (e) => {
       $("q").value = e.results[0][0].transcript;
       document.querySelector("form").requestSubmit();
@@ -399,6 +416,7 @@ async function valhalla(pts, mode) {
                           : "ڕاستەوخۆ";
           steps.push({
             index: offset + m.begin_shape_index,
+            street: m.street_names?.[0] || "",
             label: label + " " + (m.street_names?.[0] || ""),
           });
         }
@@ -412,6 +430,7 @@ async function valhalla(pts, mode) {
     });
 }
 async function requestRoutes(pts, mode) {
+  if (iqActive) return iqRoute(pts);
   if ($("localMode").checked) return offlineRoute(pts);
   if (
     mode !== "auto" ||
@@ -439,7 +458,11 @@ async function requestRoutes(pts, mode) {
           let k = index;
           while (k < path.length - 1 && p.distanceTo(path[k]) > 1) k++;
           if (p.distanceTo(path[k]) < 5) index = k;
-          return { index, label: turn(s.maneuver) + " " + s.name };
+          return {
+            index,
+            street: s.name || "",
+            label: turn(s.maneuver) + " " + s.name,
+          };
         });
       return { path, steps, distance: r.distance, duration: r.duration };
     });
@@ -468,6 +491,7 @@ function prepare(r) {
   r.dist = [0];
   for (let i = 1; i < r.path.length; i++)
     r.dist.push(r.dist[i - 1] + r.path[i].distanceTo(r.path[i - 1]));
+  prepareBends(r);
   return r;
 }
 function rank() {
@@ -476,7 +500,9 @@ function rank() {
       (f) => Date.now() - f.time < 86400000 && nearest(L.latLng(f), r).m < 32,
     );
     r.blocked = nearby.some((f) => f.name === "ڕێگای داخراو");
-    r.time = r.duration + nearby.reduce((x, f) => x + 60 * f.delay, 0);
+    r.community = delayInfo(r);
+    r.time =
+      r.duration + r.community + nearby.reduce((x, f) => x + 60 * f.delay, 0);
   }
   const mode = $("mode").value,
     min = Math.min(...routes.filter((r) => !r.blocked).map((r) => r.time));
@@ -485,7 +511,9 @@ function rank() {
       ? r.time <= min * 1.15
         ? r.distance
         : 1e9 + r.time
-      : r[mode];
+      : mode === "duration"
+        ? r.time
+        : r[mode];
   routes.sort(
     (x, y) => Number(x.blocked) - Number(y.blocked) || score(x) - score(y),
   );
@@ -495,6 +523,8 @@ function distance(n) {
   return n >= 1000 ? (n / 1000).toFixed(1) + " کم" : Math.round(n) + " مەتر";
 }
 function selectRoute(r) {
+  fuel(r);
+  $("suggestion").hidden = true;
   if (r.blocked && watch !== null) stop();
   selected = r;
   overlays.clearLayers();
@@ -614,7 +644,7 @@ function navigate(c) {
   if (!r || busy) return;
   const speed = c.speed == null ? null : Math.round(c.speed * 3.6);
   $("speed").textContent = speed == null ? "" : speed + " km/h";
-  if ($("follow").checked) show(a, 16);
+  driveFollow(speed);
   const close = profile() === "pedestrian" ? 18 : 45;
   if (stops.length && a.distanceTo(stops[0]) < close) {
     stops.shift();
@@ -649,6 +679,7 @@ function navigate(c) {
   const estimated =
     profile() === "auto" && c.accuracy < 18 ? speedAt(a, r, progress) : 0;
   const limit = +$("limit").value || estimated;
+  driverPanel(r, pos, remaining, next, speed, limit);
   if (estimated && !+$("limit").value)
     $("speed").textContent += " • ~" + estimated;
   if (
@@ -716,6 +747,7 @@ function gps(run = false, track = false, resume = false) {
       );
     }
     const p = L.latLng(c.latitude, c.longitude);
+    if (!checkPoint(p, c, pos.timestamp)) return;
     updateFix(p);
     if (!track) {
       manualStart = false;
@@ -778,8 +810,10 @@ $("profile").onchange = () => {
   if (a && b) route();
 };
 $("watch").onclick = () => {
-  if (watch === null && !selected?.blocked) gps(false, true);
-  else {
+  if (watch === null && !selected?.blocked) {
+    remember();
+    gps(false, true);
+  } else {
     stop();
     rev++;
     busy = false;
@@ -1071,6 +1105,7 @@ function paint3() {
     const el = document.createElement("div");
     el.className = "pin3 " + kind;
     el.textContent = label;
+    if (kind === "car3") el.innerHTML = carIcon(heading - scene.getBearing());
     el.title = title;
     el.setAttribute("aria-label", title);
     markers3.push(
@@ -1093,7 +1128,9 @@ function paint3() {
   if (a && (!fix || a.distanceTo(fix) > 14)) pin(a, "start3", "١", "دەستپێک");
   stops.forEach((p, i) => pin(p, "via3", String(i + 1), "وەستان"));
   pin(b, "end3", "٢", "مەبەست");
-  pin(fix, "gps3", "", "شوێنی من");
+  pin(fix, isDriving() ? "car3" : "gps3", "", "شوێنی من");
+  if (typeof viewer !== "undefined" && viewer)
+    pin(viewer.getLatLng(), "via3", "♥", "خێزان");
   const hazards = [];
   for (const group of [flags, crowd])
     group.eachLayer((m) =>
@@ -1128,6 +1165,7 @@ function updateFix(p) {
     fillOpacity: 1,
     interactive: false,
   }).addTo(map);
+  renderVehicle();
   sync3();
 }
 function stopFix() {
@@ -1342,6 +1380,7 @@ sheet.addEventListener("click", (e) => {
 $("tools").onclick = () => {
   listPlaces();
   shortcuts();
+  historyList();
   modes();
   sheet.showModal();
   tab("travel");
@@ -1546,6 +1585,7 @@ async function refresh() {
       .sort((a, b) => a.d - b.d);
     $("feedMsg").textContent =
       publicData.length + " ڕاپۆرت • " + new Date().toLocaleTimeString();
+    trafficTip();
     for (const f of publicData) {
       const label =
         f.name +
@@ -1563,6 +1603,12 @@ async function refresh() {
       })
         .bindTooltip(label)
         .addTo(crowd);
+      if (f.id)
+        button(
+          $("feed"),
+          "✓ " + (f.confirmations || 0) + " • پشتڕاستکردنەوە",
+          () => confirmReport(f.id),
+        );
       button($("feed"), label, () => {
         closeSheet();
         show(L.latLng(f));
@@ -1583,7 +1629,8 @@ async function publishFlag(f) {
   );
   if (
     type < 0 ||
-    type > 4 ||
+    type > 7 ||
+    type === 5 ||
     !confirm(
       "جۆر، کاتی چاوەڕوانی و شوێنی نزیکەیی ئەم ڕاپۆرتە بۆ هەمووان تا دوو کاتژمێر بڵاو بکرێتەوە؟",
     )
@@ -1634,6 +1681,7 @@ for (const [label, kind] of Object.entries(categories))
     const c = centerPoint(),
       msg = $("nearMsg");
     $("nearList").replaceChildren();
+    if (iqActive) return iqFind(kind, true);
     if (!navigator.onLine || $("localMode").checked)
       return localList(kind, true);
     if (Date.now() - nearAt < 4000) {
@@ -1720,13 +1768,13 @@ function speak(t) {
     return;
   }
   if (!window.speechSynthesis) return say("پێویستت بە تۆمارکردنی دەنگە.");
-  const u = new SpeechSynthesisUtterance(t),
+  const u = new SpeechSynthesisUtterance(translate(t)),
     list = speechSynthesis.getVoices(),
     v =
       list.find((x) => x.voiceURI === $("speaker").value) ||
       list.find((x) => /^(ckb|ku)(-|$)/i.test(x.lang));
-  if (v) u.voice = v;
-  u.lang = v?.lang || "ckb-IQ";
+  if (v && $("lang").value === "ckb") u.voice = v;
+  u.lang = { en: "en-US", ar: "ar-IQ" }[$("lang").value] || v?.lang || "ckb-IQ";
   u.rate = +$("rate").value;
   speechSynthesis.speak(u);
 }
@@ -1834,6 +1882,10 @@ async function loadAreas() {
   localChange();
 }
 function localChange() {
+  if (window.iqLoaded && iqActive) {
+    if ($("localMode").checked) toggleIQ(false);
+    else return;
+  }
   if ($("localMode").checked && (scene || loading3)) hide3();
   vector.clearLayers();
   graph.clear();
@@ -2135,7 +2187,10 @@ if (location.hash.startsWith("#report=")) {
     say("لینکی ڕاپۆرت دروست نییە.");
   }
 }
-if ("serviceWorker" in navigator)
+if (
+  "serviceWorker" in navigator &&
+  !navigator.userAgent.includes("ReyMinAndroid")
+)
   navigator.serviceWorker
     .register("/sw.js")
     .catch(() => say("بەشی بێ ئینتەرنێت بەردەست نییە."));
